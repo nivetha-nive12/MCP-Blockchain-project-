@@ -1,0 +1,19 @@
+{
+    "name": "@project/contract",
+    "version": "1.0.0",
+    "description": "",
+    "scripts": {
+        "compile": "hardhat compile",
+        "deploy": "hardhat run scripts/deploy.js --network localhost",
+        "deploy:ganache": "hardhat run scripts/deploy.js --network ganache",
+        "node": "hardhat node",
+        "fund": "hardhat run scripts/fund_user.js --network localhost"
+    },
+    "keywords": [],
+    "author": "",
+    "license": "ISC",
+    "devDependencies": {
+        "hardhat": "^2.22.3",
+        "@nomicfoundation/hardhat-toolbox": "^5.0.0"
+    }
+}

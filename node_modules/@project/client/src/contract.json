@@ -1,0 +1,1091 @@
+{
+  "name": "ABCSystem",
+  "address": "0x4F56b65D37b2A9f9eEed856cCAfC93861Df44A21",
+  "abi": [
+    {
+      "type": "constructor",
+      "stateMutability": "undefined",
+      "payable": false,
+      "inputs": []
+    },
+    {
+      "type": "event",
+      "anonymous": false,
+      "name": "CertificateUploaded",
+      "inputs": [
+        {
+          "type": "uint256",
+          "name": "certId",
+          "indexed": true
+        },
+        {
+          "type": "address",
+          "name": "learner",
+          "indexed": true
+        },
+        {
+          "type": "string",
+          "name": "courseName",
+          "indexed": false
+        }
+      ]
+    },
+    {
+      "type": "event",
+      "anonymous": false,
+      "name": "CertificateVerified",
+      "inputs": [
+        {
+          "type": "uint256",
+          "name": "certId",
+          "indexed": true
+        },
+        {
+          "type": "address",
+          "name": "verifier",
+          "indexed": true
+        },
+        {
+          "type": "bool",
+          "name": "approved",
+          "indexed": false
+        }
+      ]
+    },
+    {
+      "type": "event",
+      "anonymous": false,
+      "name": "CourseAdded",
+      "inputs": [
+        {
+          "type": "uint256",
+          "name": "courseId",
+          "indexed": true
+        },
+        {
+          "type": "string",
+          "name": "name",
+          "indexed": false
+        },
+        {
+          "type": "address",
+          "name": "institution",
+          "indexed": true
+        }
+      ]
+    },
+    {
+      "type": "event",
+      "anonymous": false,
+      "name": "CreditsAssigned",
+      "inputs": [
+        {
+          "type": "uint256",
+          "name": "certId",
+          "indexed": true
+        },
+        {
+          "type": "address",
+          "name": "handler",
+          "indexed": true
+        },
+        {
+          "type": "uint256",
+          "name": "credits",
+          "indexed": false
+        }
+      ]
+    },
+    {
+      "type": "event",
+      "anonymous": false,
+      "name": "DiplomaIssued",
+      "inputs": [
+        {
+          "type": "address",
+          "name": "learner",
+          "indexed": true
+        },
+        {
+          "type": "uint256",
+          "name": "date",
+          "indexed": false
+        }
+      ]
+    },
+    {
+      "type": "event",
+      "anonymous": false,
+      "name": "InstitutionApplied",
+      "inputs": [
+        {
+          "type": "address",
+          "name": "wallet",
+          "indexed": true
+        },
+        {
+          "type": "string",
+          "name": "name",
+          "indexed": false
+        }
+      ]
+    },
+    {
+      "type": "event",
+      "anonymous": false,
+      "name": "InstitutionRegistered",
+      "inputs": [
+        {
+          "type": "address",
+          "name": "wallet",
+          "indexed": true
+        },
+        {
+          "type": "string",
+          "name": "name",
+          "indexed": false
+        },
+        {
+          "type": "bool",
+          "name": "approved",
+          "indexed": false
+        }
+      ]
+    },
+    {
+      "type": "event",
+      "anonymous": false,
+      "name": "LearnerRegistered",
+      "inputs": [
+        {
+          "type": "address",
+          "name": "wallet",
+          "indexed": true
+        },
+        {
+          "type": "string",
+          "name": "name",
+          "indexed": false
+        }
+      ]
+    },
+    {
+      "type": "event",
+      "anonymous": false,
+      "name": "StudentEnrolled",
+      "inputs": [
+        {
+          "type": "address",
+          "name": "institution",
+          "indexed": true
+        },
+        {
+          "type": "address",
+          "name": "learner",
+          "indexed": true
+        }
+      ]
+    },
+    {
+      "type": "function",
+      "name": "abcAdmin",
+      "constant": true,
+      "stateMutability": "view",
+      "payable": false,
+      "inputs": [],
+      "outputs": [
+        {
+          "type": "address",
+          "name": ""
+        }
+      ]
+    },
+    {
+      "type": "function",
+      "name": "addCoordinator",
+      "constant": false,
+      "payable": false,
+      "inputs": [
+        {
+          "type": "address",
+          "name": "_coordinatorWallet"
+        }
+      ],
+      "outputs": []
+    },
+    {
+      "type": "function",
+      "name": "addCourse",
+      "constant": false,
+      "payable": false,
+      "inputs": [
+        {
+          "type": "string",
+          "name": "_name"
+        },
+        {
+          "type": "uint256",
+          "name": "_credits"
+        }
+      ],
+      "outputs": []
+    },
+    {
+      "type": "function",
+      "name": "addCourseHandler",
+      "constant": false,
+      "payable": false,
+      "inputs": [
+        {
+          "type": "address",
+          "name": "_handlerWallet"
+        }
+      ],
+      "outputs": []
+    },
+    {
+      "type": "function",
+      "name": "applyForRegistration",
+      "constant": false,
+      "payable": false,
+      "inputs": [
+        {
+          "type": "string",
+          "name": "_name"
+        },
+        {
+          "type": "bool",
+          "name": "_isDegreeAwarding"
+        },
+        {
+          "type": "string",
+          "name": "_regNumber"
+        },
+        {
+          "type": "string",
+          "name": "_email"
+        },
+        {
+          "type": "uint256",
+          "name": "_studentCount"
+        }
+      ],
+      "outputs": []
+    },
+    {
+      "type": "function",
+      "name": "assignCredits",
+      "constant": false,
+      "payable": false,
+      "inputs": [
+        {
+          "type": "uint256",
+          "name": "_certId"
+        },
+        {
+          "type": "uint256",
+          "name": "_credits"
+        }
+      ],
+      "outputs": []
+    },
+    {
+      "type": "function",
+      "name": "certificates",
+      "constant": true,
+      "stateMutability": "view",
+      "payable": false,
+      "inputs": [
+        {
+          "type": "uint256",
+          "name": ""
+        }
+      ],
+      "outputs": [
+        {
+          "type": "uint256",
+          "name": "id"
+        },
+        {
+          "type": "address",
+          "name": "learnerWallet"
+        },
+        {
+          "type": "string",
+          "name": "certificateId"
+        },
+        {
+          "type": "string",
+          "name": "courseName"
+        },
+        {
+          "type": "string",
+          "name": "institutionName"
+        },
+        {
+          "type": "uint256",
+          "name": "courseDuration"
+        },
+        {
+          "type": "string",
+          "name": "ipfsHash"
+        },
+        {
+          "type": "uint256",
+          "name": "courseId"
+        },
+        {
+          "type": "uint8",
+          "name": "status"
+        },
+        {
+          "type": "address",
+          "name": "verifiedBy"
+        },
+        {
+          "type": "address",
+          "name": "creditedBy"
+        },
+        {
+          "type": "uint256",
+          "name": "creditsAssigned"
+        },
+        {
+          "type": "uint256",
+          "name": "timestamp"
+        },
+        {
+          "type": "string",
+          "name": "rejectionReason"
+        }
+      ]
+    },
+    {
+      "type": "function",
+      "name": "coordinators",
+      "constant": true,
+      "stateMutability": "view",
+      "payable": false,
+      "inputs": [
+        {
+          "type": "address",
+          "name": ""
+        }
+      ],
+      "outputs": [
+        {
+          "type": "address",
+          "name": "wallet"
+        },
+        {
+          "type": "address",
+          "name": "institutionWallet"
+        },
+        {
+          "type": "bool",
+          "name": "isActive"
+        }
+      ]
+    },
+    {
+      "type": "function",
+      "name": "courses",
+      "constant": true,
+      "stateMutability": "view",
+      "payable": false,
+      "inputs": [
+        {
+          "type": "uint256",
+          "name": ""
+        }
+      ],
+      "outputs": [
+        {
+          "type": "uint256",
+          "name": "id"
+        },
+        {
+          "type": "string",
+          "name": "name"
+        },
+        {
+          "type": "uint256",
+          "name": "credits"
+        },
+        {
+          "type": "address",
+          "name": "institutionWallet"
+        },
+        {
+          "type": "bool",
+          "name": "isActive"
+        }
+      ]
+    },
+    {
+      "type": "function",
+      "name": "enrolledLearners",
+      "constant": true,
+      "stateMutability": "view",
+      "payable": false,
+      "inputs": [
+        {
+          "type": "address",
+          "name": ""
+        },
+        {
+          "type": "address",
+          "name": ""
+        }
+      ],
+      "outputs": [
+        {
+          "type": "bool",
+          "name": ""
+        }
+      ]
+    },
+    {
+      "type": "function",
+      "name": "getAllCertificates",
+      "constant": true,
+      "stateMutability": "view",
+      "payable": false,
+      "inputs": [],
+      "outputs": [
+        {
+          "type": "tuple[]",
+          "name": "",
+          "components": [
+            {
+              "type": "uint256",
+              "name": "id"
+            },
+            {
+              "type": "address",
+              "name": "learnerWallet"
+            },
+            {
+              "type": "string",
+              "name": "certificateId"
+            },
+            {
+              "type": "string",
+              "name": "courseName"
+            },
+            {
+              "type": "string",
+              "name": "institutionName"
+            },
+            {
+              "type": "uint256",
+              "name": "courseDuration"
+            },
+            {
+              "type": "string",
+              "name": "ipfsHash"
+            },
+            {
+              "type": "uint256",
+              "name": "courseId"
+            },
+            {
+              "type": "uint8",
+              "name": "status"
+            },
+            {
+              "type": "address",
+              "name": "verifiedBy"
+            },
+            {
+              "type": "address",
+              "name": "creditedBy"
+            },
+            {
+              "type": "uint256",
+              "name": "creditsAssigned"
+            },
+            {
+              "type": "uint256",
+              "name": "timestamp"
+            },
+            {
+              "type": "string",
+              "name": "rejectionReason"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "function",
+      "name": "getAllInstitutions",
+      "constant": true,
+      "stateMutability": "view",
+      "payable": false,
+      "inputs": [],
+      "outputs": [
+        {
+          "type": "address[]",
+          "name": ""
+        },
+        {
+          "type": "tuple[]",
+          "name": "",
+          "components": [
+            {
+              "type": "string",
+              "name": "name"
+            },
+            {
+              "type": "uint8",
+              "name": "status"
+            },
+            {
+              "type": "address",
+              "name": "wallet"
+            },
+            {
+              "type": "bool",
+              "name": "isDegreeAwarding"
+            },
+            {
+              "type": "string",
+              "name": "registrationNumber"
+            },
+            {
+              "type": "string",
+              "name": "email"
+            },
+            {
+              "type": "string",
+              "name": "rejectionReason"
+            },
+            {
+              "type": "uint256",
+              "name": "studentCount"
+            },
+            {
+              "type": "uint256",
+              "name": "courseCount"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "function",
+      "name": "getAllLearners",
+      "constant": true,
+      "stateMutability": "view",
+      "payable": false,
+      "inputs": [],
+      "outputs": [
+        {
+          "type": "address[]",
+          "name": ""
+        },
+        {
+          "type": "tuple[]",
+          "name": "",
+          "components": [
+            {
+              "type": "string",
+              "name": "name"
+            },
+            {
+              "type": "uint256",
+              "name": "totalCredits"
+            },
+            {
+              "type": "uint256[]",
+              "name": "certificateIds"
+            },
+            {
+              "type": "bool",
+              "name": "isRegistered"
+            },
+            {
+              "type": "bool",
+              "name": "diplomaIssued"
+            },
+            {
+              "type": "uint256",
+              "name": "diplomaDate"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "function",
+      "name": "getInstitutionCourses",
+      "constant": true,
+      "stateMutability": "view",
+      "payable": false,
+      "inputs": [
+        {
+          "type": "address",
+          "name": "_institution"
+        }
+      ],
+      "outputs": [
+        {
+          "type": "tuple[]",
+          "name": "",
+          "components": [
+            {
+              "type": "uint256",
+              "name": "id"
+            },
+            {
+              "type": "string",
+              "name": "name"
+            },
+            {
+              "type": "uint256",
+              "name": "credits"
+            },
+            {
+              "type": "address",
+              "name": "institutionWallet"
+            },
+            {
+              "type": "bool",
+              "name": "isActive"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "function",
+      "name": "getLearnerCertificates",
+      "constant": true,
+      "stateMutability": "view",
+      "payable": false,
+      "inputs": [
+        {
+          "type": "address",
+          "name": "_learner"
+        }
+      ],
+      "outputs": [
+        {
+          "type": "tuple[]",
+          "name": "",
+          "components": [
+            {
+              "type": "uint256",
+              "name": "id"
+            },
+            {
+              "type": "address",
+              "name": "learnerWallet"
+            },
+            {
+              "type": "string",
+              "name": "certificateId"
+            },
+            {
+              "type": "string",
+              "name": "courseName"
+            },
+            {
+              "type": "string",
+              "name": "institutionName"
+            },
+            {
+              "type": "uint256",
+              "name": "courseDuration"
+            },
+            {
+              "type": "string",
+              "name": "ipfsHash"
+            },
+            {
+              "type": "uint256",
+              "name": "courseId"
+            },
+            {
+              "type": "uint8",
+              "name": "status"
+            },
+            {
+              "type": "address",
+              "name": "verifiedBy"
+            },
+            {
+              "type": "address",
+              "name": "creditedBy"
+            },
+            {
+              "type": "uint256",
+              "name": "creditsAssigned"
+            },
+            {
+              "type": "uint256",
+              "name": "timestamp"
+            },
+            {
+              "type": "string",
+              "name": "rejectionReason"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "function",
+      "name": "handlers",
+      "constant": true,
+      "stateMutability": "view",
+      "payable": false,
+      "inputs": [
+        {
+          "type": "address",
+          "name": ""
+        }
+      ],
+      "outputs": [
+        {
+          "type": "address",
+          "name": "wallet"
+        },
+        {
+          "type": "address",
+          "name": "institutionWallet"
+        },
+        {
+          "type": "bool",
+          "name": "isActive"
+        }
+      ]
+    },
+    {
+      "type": "function",
+      "name": "institutionAddresses",
+      "constant": true,
+      "stateMutability": "view",
+      "payable": false,
+      "inputs": [
+        {
+          "type": "uint256",
+          "name": ""
+        }
+      ],
+      "outputs": [
+        {
+          "type": "address",
+          "name": ""
+        }
+      ]
+    },
+    {
+      "type": "function",
+      "name": "institutions",
+      "constant": true,
+      "stateMutability": "view",
+      "payable": false,
+      "inputs": [
+        {
+          "type": "address",
+          "name": ""
+        }
+      ],
+      "outputs": [
+        {
+          "type": "string",
+          "name": "name"
+        },
+        {
+          "type": "uint8",
+          "name": "status"
+        },
+        {
+          "type": "address",
+          "name": "wallet"
+        },
+        {
+          "type": "bool",
+          "name": "isDegreeAwarding"
+        },
+        {
+          "type": "string",
+          "name": "registrationNumber"
+        },
+        {
+          "type": "string",
+          "name": "email"
+        },
+        {
+          "type": "string",
+          "name": "rejectionReason"
+        },
+        {
+          "type": "uint256",
+          "name": "studentCount"
+        },
+        {
+          "type": "uint256",
+          "name": "courseCount"
+        }
+      ]
+    },
+    {
+      "type": "function",
+      "name": "issueDiploma",
+      "constant": false,
+      "payable": false,
+      "inputs": [
+        {
+          "type": "address",
+          "name": "_learnerWallet"
+        }
+      ],
+      "outputs": []
+    },
+    {
+      "type": "function",
+      "name": "learnerAddressesList",
+      "constant": true,
+      "stateMutability": "view",
+      "payable": false,
+      "inputs": [
+        {
+          "type": "uint256",
+          "name": ""
+        }
+      ],
+      "outputs": [
+        {
+          "type": "address",
+          "name": ""
+        }
+      ]
+    },
+    {
+      "type": "function",
+      "name": "learners",
+      "constant": true,
+      "stateMutability": "view",
+      "payable": false,
+      "inputs": [
+        {
+          "type": "address",
+          "name": ""
+        }
+      ],
+      "outputs": [
+        {
+          "type": "string",
+          "name": "name"
+        },
+        {
+          "type": "uint256",
+          "name": "totalCredits"
+        },
+        {
+          "type": "bool",
+          "name": "isRegistered"
+        },
+        {
+          "type": "bool",
+          "name": "diplomaIssued"
+        },
+        {
+          "type": "uint256",
+          "name": "diplomaDate"
+        }
+      ]
+    },
+    {
+      "type": "function",
+      "name": "nextCertificateId",
+      "constant": true,
+      "stateMutability": "view",
+      "payable": false,
+      "inputs": [],
+      "outputs": [
+        {
+          "type": "uint256",
+          "name": ""
+        }
+      ]
+    },
+    {
+      "type": "function",
+      "name": "nextCourseId",
+      "constant": true,
+      "stateMutability": "view",
+      "payable": false,
+      "inputs": [],
+      "outputs": [
+        {
+          "type": "uint256",
+          "name": ""
+        }
+      ]
+    },
+    {
+      "type": "function",
+      "name": "nraAdmin",
+      "constant": true,
+      "stateMutability": "view",
+      "payable": false,
+      "inputs": [],
+      "outputs": [
+        {
+          "type": "address",
+          "name": ""
+        }
+      ]
+    },
+    {
+      "type": "function",
+      "name": "registerInstitution",
+      "constant": false,
+      "payable": false,
+      "inputs": [
+        {
+          "type": "address",
+          "name": "_wallet"
+        },
+        {
+          "type": "string",
+          "name": "_name"
+        },
+        {
+          "type": "bool",
+          "name": "_isDegreeAwarding"
+        },
+        {
+          "type": "uint256",
+          "name": "_studentCount"
+        },
+        {
+          "type": "string",
+          "name": "_regNumber"
+        },
+        {
+          "type": "string",
+          "name": "_email"
+        }
+      ],
+      "outputs": []
+    },
+    {
+      "type": "function",
+      "name": "registerLearner",
+      "constant": false,
+      "payable": false,
+      "inputs": [
+        {
+          "type": "string",
+          "name": "_name"
+        }
+      ],
+      "outputs": []
+    },
+    {
+      "type": "function",
+      "name": "reviewInstitution",
+      "constant": false,
+      "payable": false,
+      "inputs": [
+        {
+          "type": "address",
+          "name": "_wallet"
+        },
+        {
+          "type": "bool",
+          "name": "_approved"
+        },
+        {
+          "type": "string",
+          "name": "_reason"
+        }
+      ],
+      "outputs": []
+    },
+    {
+      "type": "function",
+      "name": "transferAbcAdmin",
+      "constant": false,
+      "payable": false,
+      "inputs": [
+        {
+          "type": "address",
+          "name": "_newAdmin"
+        }
+      ],
+      "outputs": []
+    },
+    {
+      "type": "function",
+      "name": "transferNraAdmin",
+      "constant": false,
+      "payable": false,
+      "inputs": [
+        {
+          "type": "address",
+          "name": "_newAdmin"
+        }
+      ],
+      "outputs": []
+    },
+    {
+      "type": "function",
+      "name": "uploadCertificate",
+      "constant": false,
+      "payable": false,
+      "inputs": [
+        {
+          "type": "string",
+          "name": "_certificateId"
+        },
+        {
+          "type": "string",
+          "name": "_courseName"
+        },
+        {
+          "type": "string",
+          "name": "_institutionName"
+        },
+        {
+          "type": "uint256",
+          "name": "_duration"
+        },
+        {
+          "type": "string",
+          "name": "_ipfsHash"
+        }
+      ],
+      "outputs": []
+    },
+    {
+      "type": "function",
+      "name": "verifyCertificate",
+      "constant": false,
+      "payable": false,
+      "inputs": [
+        {
+          "type": "uint256",
+          "name": "_certId"
+        },
+        {
+          "type": "bool",
+          "name": "_isValid"
+        },
+        {
+          "type": "string",
+          "name": "_reason"
+        }
+      ],
+      "outputs": []
+    }
+  ],
+  "network": "ganache",
+  "chainId": 1337,
+  "deployedAt": "2026-02-15T09:28:46.275Z"
+}

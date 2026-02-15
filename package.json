@@ -1,0 +1,13 @@
+{
+  "name": "react-news-app",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=@project/client",
+    "compile": "npm run compile --workspace=@project/contract",
+    "deploy": "npm run deploy --workspace=@project/contract",
+    "chain": "npm run node --workspace=@project/contract"
+  }
+}
