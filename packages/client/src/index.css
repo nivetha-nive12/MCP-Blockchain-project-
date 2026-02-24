@@ -38,3 +38,30 @@
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
     background: #cbd5e1;
 }
+
+.no-scrollbar::-webkit-scrollbar {
+    display: none;
+}
+
+.no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+}
+
+@layer utilities {
+    .glass-panel {
+        @apply bg-white/70 backdrop-blur-xl border border-white/20 shadow-xl;
+    }
+
+    .glass-dark {
+        @apply bg-slate-900/60 backdrop-blur-2xl border border-slate-800 shadow-2xl;
+    }
+
+    .neon-glow-indigo {
+        box-shadow: 0 0 20px -5px rgba(79, 70, 229, 0.3);
+    }
+
+    .neon-glow-amber {
+        box-shadow: 0 0 20px -5px rgba(245, 158, 11, 0.3);
+    }
+}

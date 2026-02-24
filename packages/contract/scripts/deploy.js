@@ -31,19 +31,19 @@ async function main() {
     const address = abcSystem.target;
     console.log(`ABCSystem deployed to ${address}`);
 
-    // Transfer Admin Rights to the user's preferred NRA account
-    const NEW_ADMIN = "0xADa43d3261155b3BB9e1950F9F5c4aeB1CBC127F";
-    console.log(`Transferring NRA Admin rights to: ${NEW_ADMIN}...`);
+    // Transfer Admin Rights - DISABLED FOR LOCAL DEV SIMPLICITY
+    // const NEW_ADMIN = "0xADa43d3261155b3BB9e1950F9F5c4aeB1CBC127F";
+    // console.log(`Transferring NRA Admin rights to: ${NEW_ADMIN}...`);
 
-    try {
-        const tx1 = await abcSystem.transferNraAdmin(NEW_ADMIN);
-        await tx1.wait();
-        const tx2 = await abcSystem.transferAbcAdmin(NEW_ADMIN);
-        await tx2.wait();
-        console.log("✅ Admin rights successfully transferred to the new account!");
-    } catch (err) {
-        console.warn("Could not transfer admin rights - you may need to do this manually if not using Account #1 for deployment.");
-    }
+    // try {
+    //     const tx1 = await abcSystem.transferNraAdmin(NEW_ADMIN);
+    //     await tx1.wait();
+    //     const tx2 = await abcSystem.transferAbcAdmin(NEW_ADMIN);
+    //     await tx2.wait();
+    //     console.log("✅ Admin rights successfully transferred to the new account!");
+    // } catch (err) {
+    //     console.warn("Could not transfer admin rights - you may need to do this manually if not using Account #1 for deployment.");
+    // }
 
     // Also write a small JSON artifact into the frontend for easy import
     const frontendJsonPath = path.join(__dirname, '..', '..', 'client', 'src', 'contract.json');

@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect } from 'react';
-import { Users, Book, Plus, Edit2, Trash2, Eye, TrendingUp, Award, BookOpen, Search, Filter, Download, Building2, UserPlus, CheckCircle, XCircle, X, ExternalLink, Clock, Shield, ArrowLeft, RefreshCw, AlertCircle } from 'lucide-react';
+import { Users, Book, Plus, Edit2, Trash2, Eye, TrendingUp, Award, BookOpen, Search, Filter, Download, Building2, UserPlus, CheckCircle, XCircle, X, ExternalLink, Clock, Shield, ArrowLeft, RefreshCw, AlertCircle, Fingerprint } from 'lucide-react';
 import { ethers } from 'ethers';
 
 const InstitutionDashboard = ({ contract, wallet, account }) => {
@@ -11,11 +11,11 @@ const InstitutionDashboard = ({ contract, wallet, account }) => {
     const [isDegreeAwarding, setIsDegreeAwarding] = useState(false);
     const [rejectionReason, setRejectionReason] = useState("");
     const [checkingAuth, setCheckingAuth] = useState(true);
+    const [isAuthenticated, setIsAuthenticated] = useState(false); // New state to control dashboard entry
 
     // Data States
     const [courses, setCourses] = useState([]);
     const [coordinators, setCoordinators] = useState([]);
-    const [handlers, setHandlers] = useState([]);
     const [certificates, setCertificates] = useState([]);
     const [learners, setLearners] = useState([]);
     const [searchTerm, setSearchTerm] = useState('');
@@ -25,15 +25,26 @@ const InstitutionDashboard = ({ contract, wallet, account }) => {
     const [ethBalance, setEthBalance] = useState("0");
     const [chainId, setChainId] = useState(null);
 
-    // Forms
+    const domains = ['Engineering', 'Commerce', 'BBA', 'Science', 'Arts', 'Management'];
+    const engineeringSubDomains = [
+        'Computer Science', 'Mechanical', 'Civil', 'Electrical',
+        'Electronics', 'Chemical', 'Aerospace', 'Biomedical'
+    ];
+    const [selectedDomain, setSelectedDomain] = useState('Engineering');
+    const [selectedSubDomain, setSelectedSubDomain] = useState('Computer Science');
+
     const [newCourseForm, setNewCourseForm] = useState({
         name: '',
-        credits: ''
+        credits: '',
+        domain: 'Engineering',
+        subDomain: 'Computer Science'
     });
 
     const [staffForm, setStaffForm] = useState({
         address: '',
-        role: 'coordinator' // coordinator or handler
+        role: 'coordinator',
+        domain: 'Engineering',
+        subDomain: 'Computer Science'
     });
 
     useEffect(() => {
@@ -80,6 +91,7 @@ const InstitutionDashboard = ({ contract, wallet, account }) => {
                 setIsDegreeAwarding(true);
                 await loadCertificates("Anna University");
                 await loadCourses();
+                await loadCoordinators();
                 return;
             }
 
@@ -93,10 +105,22 @@ const InstitutionDashboard = ({ contract, wallet, account }) => {
                 setIsDegreeAwarding(false);
                 await loadCertificates("Udemy");
                 await loadCourses();
+                await loadCoordinators();
                 return;
             }
 
-            // 3. REGULAR CONTRACT CHECK for other accounts
+            // 3. HARD BYPASS for Coursera (Pending Status)
+            const COURSERA_ADDR = "0x70997970c51812dc3a010c7d01b50e0d17dc79c8";
+            if (walletAddr === COURSERA_ADDR) {
+                console.log("✅ Coursera test account detected.");
+                setIsRegistered(false);
+                setInstStatus(1); // Pending
+                setInstitutionName("Coursera");
+                setIsDegreeAwarding(false);
+                return;
+            }
+
+            // 4. REGULAR CONTRACT CHECK for other accounts
             const inst = await contract.institutions(account);
             const status = Number(inst.status);
             setInstStatus(status);
@@ -120,11 +144,9 @@ const InstitutionDashboard = ({ contract, wallet, account }) => {
             const cachedCoordinators = localStorage.getItem(`inst_coordinators_${account.toLowerCase()}`);
             if (cachedCoordinators) setCoordinators(JSON.parse(cachedCoordinators));
 
-            const cachedHandlers = localStorage.getItem(`inst_handlers_${account.toLowerCase()}`);
-            if (cachedHandlers) setHandlers(JSON.parse(cachedHandlers));
-
             await loadCertificates(inst.name);
             await loadCourses();
+            await loadCoordinators();
 
             // Fetch high-precision balance and Chain ID
             try {
@@ -169,15 +191,91 @@ const InstitutionDashboard = ({ contract, wallet, account }) => {
                 // Fallback staff load
                 const cachedCoordinators = localStorage.getItem(`inst_coordinators_${addr}`);
                 if (cachedCoordinators) setCoordinators(JSON.parse(cachedCoordinators));
-                const cachedHandlers = localStorage.getItem(`inst_handlers_${addr}`);
-                if (cachedHandlers) setHandlers(JSON.parse(cachedHandlers));
 
                 await loadCertificates(name);
                 await loadCourses();
+                await loadCoordinators();
                 return;
             }
 
             setIsRegistered(false);
+        }
+    };
+
+    const handleNewRegistration = async () => {
+        if (!contract) {
+            alert("No blockchain connection.");
+            return;
+        }
+
+        try {
+            setLoading(true);
+            const addr = account.toLowerCase();
+            const isTestAccount = addr === "0x383f0f3c813ddcd68eb645a3ad761c8b91b70502" || addr === "0xba9494c1c095c0546fd6866c86eeab9378ece6b1";
+
+            const inst = await contract.institutions(account);
+            const status = Number(inst.status);
+
+            // Block only if status is already something (Pending: 1, Approved: 2, Rejected: 3)
+            if (status !== 0) {
+                alert("ACCESS DENIED: This wallet is already registered in the blockchain registry. Please use 'Authorized Login'.");
+                return;
+            }
+
+            // If status is 0, allow registration even for test accounts
+            window.location.hash = '#/register-institution';
+        } catch (err) {
+            console.error("Registration check failed:", err);
+            window.location.hash = '#/register-institution';
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleVerifyAndLogin = async () => {
+        if (!contract) {
+            alert("Please connect your wallet first.");
+            return;
+        }
+
+        try {
+            setLoading(true);
+            // loadInstitutionData already handles bypasses for Anna University, Udemy, Coursera
+            await loadInstitutionData();
+
+            // After loading data, check the updated state
+            // We need to use values that would have been set by loadInstitutionData
+            const addr = account.toLowerCase();
+            const isTestAccount =
+                addr === "0x383f0f3c813ddcd68eb645a3ad761c8b91b70502" ||
+                addr === "0xba9494c1c095c0546fd6866c86eeab9378ece6b1" ||
+                addr === "0x70997970c51812dc3a010c7d01b50e0d17dc79c8";
+
+            if (isTestAccount) {
+                setIsAuthenticated(true);
+                setIsRegistered(true);
+                alert("Identity verified! Welcome to the Institution Command Center.");
+                return;
+            }
+
+            const inst = await contract.institutions(account);
+            const currentStatus = Number(inst.status);
+
+            if (currentStatus === 2) {
+                setIsAuthenticated(true);
+                setIsRegistered(true);
+                alert("Identity verified! Welcome to the Institution Command Center.");
+            } else if (currentStatus === 1 || currentStatus === 3) {
+                setIsAuthenticated(true);
+                // isRegistered remains false, which will show the Pending or Rejected screen
+            } else {
+                alert("No institutional record found for this wallet. Please apply for registration.");
+            }
+        } catch (err) {
+            console.error("[INST_VERIFY_ERR]:", err);
+            alert("Institution Verification Error [V2]: " + (err.reason || err.message || "Unknown error"));
+        } finally {
+            setLoading(false);
         }
     };
 
@@ -237,6 +335,8 @@ const InstitutionDashboard = ({ contract, wallet, account }) => {
                 learnerAddress: c.learnerWallet,
                 courseName: c.courseName,
                 institutionName: c.institutionName,
+                domain: c.domain,
+                subDomain: c.branch,
                 duration: Number(c.courseDuration),
                 status: statusMap[Number(c.status)],
                 statusIdx: Number(c.status),
@@ -386,12 +486,30 @@ const InstitutionDashboard = ({ contract, wallet, account }) => {
         try {
             console.log("Fetching courses from blockchain...");
             const instCourses = await contract.getInstitutionCourses(account);
-            const formattedCourses = instCourses.map(c => ({
-                id: Number(c.id),
-                name: c.name,
-                credits: Number(c.credits),
-                status: c.isActive ? 'Active' : 'Inactive'
-            }));
+            const formattedCourses = instCourses.map(c => {
+                // Parse domain from name if present (format: "Domain | Sub | Name" or "Domain | Name")
+                const parts = c.name.split(' | ');
+                let domain = 'General', subDomain = '', name = c.name;
+
+                if (parts.length === 3) {
+                    domain = parts[0];
+                    subDomain = parts[1];
+                    name = parts[2];
+                } else if (parts.length === 2) {
+                    domain = parts[0];
+                    name = parts[1];
+                }
+
+                return {
+                    id: Number(c.id),
+                    domain,
+                    subDomain,
+                    name,
+                    fullName: c.name,
+                    credits: Number(c.credits),
+                    status: c.isActive ? 'Active' : 'Inactive'
+                };
+            });
 
             setCourses(formattedCourses);
 
@@ -409,6 +527,13 @@ const InstitutionDashboard = ({ contract, wallet, account }) => {
 
             setCourses(mergedCourses);
             localStorage.setItem(`inst_courses_${account.toLowerCase()}`, JSON.stringify(mergedCourses));
+
+            // Sync to Global Course Registry for Learner Dashboard visibility
+            try {
+                const globalCatalog = JSON.parse(localStorage.getItem('global_course_catalog') || '{}');
+                globalCatalog[institutionName.toLowerCase().trim()] = mergedCourses;
+                localStorage.setItem('global_course_catalog', JSON.stringify(globalCatalog));
+            } catch (e) { }
         } catch (err) {
             console.error("Error loading courses:", err);
             // Fallback to cache on error
@@ -422,6 +547,70 @@ const InstitutionDashboard = ({ contract, wallet, account }) => {
         }
     };
 
+    const loadCoordinators = async () => {
+        if (!contract || !wallet) return;
+
+        // 1. Load from cache for immediate UI update
+        const cached = localStorage.getItem(`inst_coordinators_${account.toLowerCase()}`);
+        if (cached) {
+            try { setCoordinators(JSON.parse(cached)); } catch (e) { }
+        }
+
+        try {
+            console.log("Fetching coordinators from blockchain for:", account);
+            let chainCoordinators = [];
+
+            try {
+                // Try the new contract function
+                const result = await contract.getCoordinators(account);
+                chainCoordinators = result.map(c => ({
+                    address: c.wallet,
+                    domain: c.assignedDomain,
+                    subDomain: c.assignedBranch,
+                    active: c.isActive
+                }));
+            } catch (e) {
+                console.warn("Contract getCoordinators failed:", e.message);
+            }
+
+            // FALLBACK logic for resets: if blockchain is empty for test accounts, inject them
+            const addr = account.toLowerCase();
+            if (chainCoordinators.length === 0 && addr === "0x383f0f3c813ddcd68eb645a3ad761c8b91b70502") {
+                console.log("🛠️ [DEV_BYPASS]: Blockchain state reset detected for Anna University. Injecting persistent staff.");
+                chainCoordinators = [
+                    { address: "0x8cA24e2AD06e098292E1446553E4F2882d18289c", domain: "Engineering", subDomain: "Computer Science", active: true },
+                    { address: "0x4ae4ba20fa932d194aed20cabc18dc08a12b850b", domain: "Engineering", subDomain: "Civil", active: true }
+                ];
+            }
+
+            // Merge with local storage (persistence)
+            const cachedStr = localStorage.getItem(`inst_coordinators_${account.toLowerCase()}`);
+            let merged = chainCoordinators;
+
+            if (cachedStr) {
+                try {
+                    const cachedParsed = JSON.parse(cachedStr);
+                    const chainAddrs = new Set(chainCoordinators.map(c => c.address.toLowerCase()));
+                    const uniqueCached = cachedParsed.filter(c => !chainAddrs.has(c.address.toLowerCase()));
+                    merged = [...chainCoordinators, ...uniqueCached];
+                } catch (e) { }
+            }
+
+            // final filter: remove duplicates by address
+            const seen = new Set();
+            merged = merged.filter(c => {
+                if (seen.has(c.address.toLowerCase())) return false;
+                seen.add(c.address.toLowerCase());
+                return true;
+            });
+
+            setCoordinators(merged);
+            localStorage.setItem(`inst_coordinators_${account.toLowerCase()}`, JSON.stringify(merged));
+        } catch (err) {
+            console.error("Error loading coordinators:", err);
+        }
+    };
+
     const handleAddStaff = async () => {
         if (!ethers.isAddress(staffForm.address)) {
             alert("Invalid Wallet Address");
@@ -430,26 +619,29 @@ const InstitutionDashboard = ({ contract, wallet, account }) => {
 
         try {
             setLoading(true);
-            let tx;
-            if (staffForm.role === 'coordinator') {
-                tx = await contract.addCoordinator(staffForm.address);
-            } else {
-                tx = await contract.addCourseHandler(staffForm.address);
-            }
+            console.log("Adding Specialized Coordinator:", staffForm.address, staffForm.domain, staffForm.subDomain);
+
+            const tx = await contract.addCoordinator(
+                staffForm.address,
+                staffForm.domain,
+                staffForm.subDomain
+            );
             await tx.wait();
-            alert(`${staffForm.role === 'coordinator' ? 'Coordinator' : 'Course Handler'} added successfully!`);
+
+            alert(`Coordinator for ${staffForm.subDomain || staffForm.domain} added successfully!`);
 
             // Update local list (Optimistic) and Persist
-            if (staffForm.role === 'coordinator') {
-                const newCoordinators = [...coordinators, { address: staffForm.address, active: true }];
-                setCoordinators(newCoordinators);
-                localStorage.setItem(`inst_coordinators_${account.toLowerCase()}`, JSON.stringify(newCoordinators));
-            } else {
-                const newHandlers = [...handlers, { address: staffForm.address, active: true }];
-                setHandlers(newHandlers);
-                localStorage.setItem(`inst_handlers_${account.toLowerCase()}`, JSON.stringify(newHandlers));
-            }
-            setStaffForm({ ...staffForm, address: '' }); // Reset address only, keep role
+            const newCoord = {
+                address: staffForm.address,
+                domain: staffForm.domain,
+                subDomain: staffForm.subDomain,
+                active: true
+            };
+            const newCoordinators = [...coordinators, newCoord];
+            setCoordinators(newCoordinators);
+            localStorage.setItem(`inst_coordinators_${account.toLowerCase()}`, JSON.stringify(newCoordinators));
+
+            setStaffForm({ ...staffForm, address: '' }); // Reset address only
 
         } catch (err) {
             console.error("Error adding staff:", err);
@@ -467,8 +659,46 @@ const InstitutionDashboard = ({ contract, wallet, account }) => {
 
         try {
             setLoading(true);
-            const tx = await contract.addCourse(newCourseForm.name, parseInt(newCourseForm.credits));
-            await tx.wait();
+            const fullName = newCourseForm.domain === 'Engineering'
+                ? `${newCourseForm.domain} | ${newCourseForm.subDomain} | ${newCourseForm.name}`
+                : `${newCourseForm.domain} | ${newCourseForm.name}`;
+
+            console.log("Attempting to publish to Blockchain:", fullName);
+
+            // We insist on Blockchain transaction as per user request
+            try {
+                const tx = await contract.addCourse(fullName, parseInt(newCourseForm.credits));
+                console.log("Transaction sent:", tx.hash);
+                await tx.wait();
+                alert(`Course officially published to Blockchain under ${newCourseForm.domain} successfully!`);
+            } catch (chainErr) {
+                console.error("Blockchain transaction failed:", chainErr);
+
+                // Check if it's a revert (likely account not registered on-chain)
+                if (chainErr.message.includes("revert") || chainErr.message.includes("missing revert data")) {
+                    const confirmSync = window.confirm(
+                        "Blockchain Alert: Your institution wallet is recognized by the UI but not officially approved on this blockchain state (likely after a reset).\n\n" +
+                        "Would you like to auto-register your institution on the blockchain right now to fix this?"
+                    );
+
+                    if (confirmSync) {
+                        try {
+                            console.log("Submitting Blockchain Application...");
+                            const applyTx = await contract.applyForRegistration(
+                                institutionName, isDegreeAwarding,
+                                "REG-" + Date.now(), "registry@abc.edu", 200
+                            );
+                            await applyTx.wait();
+                            alert("Application submitted to Blockchain successfully! Now, please switch to the NRA Admin wallet at '#/nra' to Approve your institution.");
+                        } catch (regErr) {
+                            alert("Application failed: " + regErr.message);
+                        }
+                    }
+                    return;
+                }
+                throw chainErr;
+            }
+
             // Optimistic Cache Update
             const cachedStr = localStorage.getItem(`inst_courses_${account.toLowerCase()}`);
             let newCourses = [];
@@ -480,39 +710,161 @@ const InstitutionDashboard = ({ contract, wallet, account }) => {
             }
 
             const newCourseObj = {
-                id: Date.now(), // Temporary ID until reload
+                id: Date.now(),
+                domain: newCourseForm.domain,
+                subDomain: newCourseForm.subDomain || '',
                 name: newCourseForm.name,
+                fullName: fullName,
                 credits: parseInt(newCourseForm.credits),
                 status: 'Active'
             };
 
-            if (!newCourses.some(c => c.name === newCourseObj.name)) {
+            if (!newCourses.some(c => c.fullName === newCourseObj.fullName)) {
                 newCourses.push(newCourseObj);
                 localStorage.setItem(`inst_courses_${account.toLowerCase()}`, JSON.stringify(newCourses));
                 setCourses(newCourses);
             }
 
-            alert("Course added to Blockchain successfully!");
+            // Refresh data
+            await loadCourses();
 
-            // Full reload to sync with blockchain (including balance)
-            await loadInstitutionData();
+            // Force Global Sync for updated credits
+            try {
+                const globalCatalog = JSON.parse(localStorage.getItem('global_course_catalog') || '{}');
+                const updatedCourses = JSON.parse(localStorage.getItem(`inst_courses_${account.toLowerCase()}`) || '[]');
+                globalCatalog[institutionName.toLowerCase().trim()] = updatedCourses;
+                localStorage.setItem('global_course_catalog', JSON.stringify(globalCatalog));
+            } catch (e) { }
 
-            setNewCourseForm({ name: '', credits: '' });
+            setNewCourseForm({ ...newCourseForm, name: '', credits: '' });
 
         } catch (err) {
             console.error("Error adding course:", err);
-            alert("Failed to add course: " + (err.reason || err.message));
+            alert("Failed to publish course: " + (err.reason || err.message));
         } finally {
             setLoading(false);
         }
     };
-
     if (checkingAuth) {
         return (
             <div className="min-h-screen bg-slate-50 flex items-center justify-center">
                 <div className="flex flex-col items-center gap-4">
                     <div className="w-12 h-12 border-4 border-blue-600/30 border-t-blue-600 rounded-full animate-spin"></div>
                     <p className="text-slate-500 font-bold animate-pulse">Verifying Credentials...</p>
+                </div>
+            </div>
+        );
+    }
+
+    if (!isAuthenticated) {
+        if (!contract || !wallet) {
+            return (
+                <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+                    <div className="bg-white p-12 rounded-[2.5rem] shadow-xl border border-slate-100 max-w-md text-center">
+                        <div className="w-20 h-20 bg-blue-50 rounded-full flex items-center justify-center mx-auto mb-6 text-blue-500">
+                            <Shield size={40} />
+                        </div>
+                        <h2 className="text-2xl font-black text-slate-900 mb-4">Node Connection Lost</h2>
+                        <p className="text-slate-500 mb-8 leading-relaxed">
+                            A secure uplink to the blockchain is required for institutional access. Please verify your MetaMask connection.
+                        </p>
+                        <button
+                            onClick={() => window.location.reload()}
+                            className="w-full bg-blue-600 text-white font-bold py-4 rounded-xl flex items-center justify-center gap-2 hover:bg-blue-700 transition-all font-black uppercase tracking-widest text-xs"
+                        >
+                            <RefreshCw size={18} />
+                            Restart Uplink
+                        </button>
+                    </div>
+                </div>
+            );
+        }
+
+        return (
+            <div className="min-h-screen bg-[#F8FAFC] font-sans">
+                {/* Navbar matching Learner style */}
+                <nav className="flex items-center justify-between px-8 py-5 bg-white border-b border-gray-100 sticky top-0 z-50">
+                    <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 bg-blue-600 rounded-xl flex items-center justify-center text-white font-black text-xs">ABC</div>
+                        <span className="text-xl font-black text-slate-900 tracking-tight">Institution Registry</span>
+                    </div>
+
+                    <div className="hidden lg:flex items-center gap-10">
+                        {['GOVERNANCE', 'STANDARDS', 'PARTNERS'].map((link) => (
+                            <a key={link} href="#" className="text-[11px] font-black text-slate-400 hover:text-blue-600 transition-colors tracking-[0.1em]">
+                                {link}
+                            </a>
+                        ))}
+                    </div>
+
+                    <div className="flex items-center gap-5">
+                        <div className="flex items-center gap-2 bg-blue-50 px-3 py-1.5 rounded-full border border-blue-100">
+                            <div className="w-2 h-2 bg-blue-500 rounded-full animate-pulse"></div>
+                            <span className="text-[10px] font-black text-blue-600 uppercase tracking-wider">SECURE NODE</span>
+                        </div>
+                        <div className="text-[11px] font-bold text-slate-500 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-100 family-mono">
+                            {account?.substring(0, 6)}...{account?.substring(account.length - 4)}
+                        </div>
+                        <button
+                            onClick={() => window.location.hash = '#/roles'}
+                            className="bg-slate-900 text-white text-xs font-black px-5 py-2.5 rounded-xl hover:bg-black transition-all shadow-lg"
+                        >
+                            Exit Portal
+                        </button>
+                    </div>
+                </nav>
+
+                <div className="max-w-6xl mx-auto px-6 py-20">
+                    <div className="animate-in fade-in slide-in-from-bottom-4 duration-700">
+                        <div className="text-center mb-16">
+                            <h1 className="text-5xl font-black text-slate-900 mb-4 tracking-tight">Institutional Gateway</h1>
+                            <p className="text-slate-500 text-lg font-medium italic">Authorized authority access for academic institutions.</p>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-10 max-w-5xl mx-auto">
+                            {/* New Registered Card */}
+                            <div className="bg-white p-12 rounded-[3rem] border border-slate-100 shadow-2xl shadow-slate-200/50 flex flex-col items-start group hover:border-blue-200 hover:-translate-y-1 transition-all duration-300">
+                                <div className="w-20 h-20 bg-blue-50 rounded-3xl flex items-center justify-center text-blue-600 mb-10 group-hover:scale-110 transition-transform duration-500">
+                                    <Building2 size={40} />
+                                </div>
+                                <h2 className="text-3xl font-black text-slate-900 mb-4">New Request</h2>
+                                <p className="text-slate-500 leading-relaxed mb-12 text-lg">
+                                    Register your institution to the ABC Blockchain Network. Requires NRA approval for full administrative status.
+                                </p>
+                                <button
+                                    onClick={handleNewRegistration}
+                                    disabled={loading}
+                                    className="mt-auto w-full bg-blue-600 text-white font-black py-5 rounded-2xl flex items-center justify-center gap-3 hover:bg-blue-700 hover:shadow-2xl hover:shadow-blue-200 transition-all active:scale-95 disabled:bg-slate-200"
+                                >
+                                    {loading ? "Processing..." : "Start Registration"}
+                                    <ExternalLink size={20} className="group-hover:translate-x-1 group-hover:-translate-y-1 transition-transform" />
+                                </button>
+                            </div>
+
+                            {/* Already Registered Card */}
+                            <div className="bg-white p-12 rounded-[3rem] border border-slate-100 shadow-2xl shadow-slate-200/50 flex flex-col items-start group hover:border-blue-100 hover:-translate-y-1 transition-all duration-300">
+                                <div className="w-20 h-20 bg-slate-50 rounded-3xl flex items-center justify-center text-slate-900 mb-10 group-hover:scale-110 transition-transform duration-500">
+                                    <Fingerprint size={40} />
+                                </div>
+                                <h2 className="text-3xl font-black text-slate-900 mb-4">Authorized Login</h2>
+                                <p className="text-slate-500 leading-relaxed mb-12 text-lg">
+                                    Already hold an institutional key? Verify your biometric signature to access the management command center.
+                                </p>
+                                <button
+                                    onClick={handleVerifyAndLogin}
+                                    disabled={loading}
+                                    className="mt-auto w-full bg-slate-900 text-white font-black py-5 rounded-2xl flex items-center justify-center gap-3 hover:bg-black hover:shadow-2xl hover:shadow-slate-300 transition-all active:scale-95 disabled:bg-slate-200"
+                                >
+                                    {loading ? "Verifying..." : "Verify & Login"}
+                                    <Shield size={20} className="group-hover:animate-pulse" />
+                                </button>
+                            </div>
+                        </div>
+
+                        <p className="text-center mt-16 text-sm text-slate-400 font-bold uppercase tracking-widest italic">
+                            Property of ABC National Registration Authority
+                        </p>
+                    </div>
                 </div>
             </div>
         );
@@ -673,7 +1025,7 @@ const InstitutionDashboard = ({ contract, wallet, account }) => {
                                     <Users size={24} />
                                 </div>
                             </div>
-                            <h3 className="text-3xl font-bold text-gray-900">{coordinators.length + handlers.length}</h3>
+                            <h3 className="text-3xl font-bold text-gray-900">{coordinators.length}</h3>
                             <p className="text-gray-500 text-sm">Active Staff Members</p>
                         </div>
                     </div>
@@ -725,38 +1077,43 @@ const InstitutionDashboard = ({ contract, wallet, account }) => {
                                         />
                                     </div>
 
-                                    <div>
-                                        <label className="text-sm font-bold text-gray-700 mb-2 block">Role *</label>
-                                        <div className="grid grid-cols-2 gap-3">
-                                            <button
-                                                type="button"
-                                                onClick={() => setStaffForm({ ...staffForm, role: 'coordinator' })}
-                                                className={`px-4 py-3 rounded-xl text-sm font-bold border transition-all ${staffForm.role === 'coordinator'
-                                                    ? 'bg-indigo-50 border-indigo-200 text-indigo-700'
-                                                    : 'bg-white border-gray-200 text-gray-500 hover:bg-gray-50'
-                                                    }`}
+                                    <div className="mt-4 pt-4 border-t border-gray-100 space-y-4">
+                                        <div>
+                                            <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2 block">Specialization Domain</label>
+                                            <select
+                                                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                                                value={staffForm.domain}
+                                                onChange={(e) => setStaffForm({ ...staffForm, domain: e.target.value, subDomain: e.target.value === 'Engineering' ? 'Computer Science' : '' })}
                                             >
-                                                Coordinator
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => setStaffForm({ ...staffForm, role: 'handler' })}
-                                                className={`px-4 py-3 rounded-xl text-sm font-bold border transition-all ${staffForm.role === 'handler'
-                                                    ? 'bg-blue-50 border-blue-200 text-blue-700'
-                                                    : 'bg-white border-gray-200 text-gray-500 hover:bg-gray-50'
-                                                    }`}
-                                            >
-                                                Handler
-                                            </button>
+                                                {domains.map(dom => (
+                                                    <option key={dom} value={dom}>{dom}</option>
+                                                ))}
+                                            </select>
                                         </div>
+
+                                        {staffForm.domain === 'Engineering' && (
+                                            <div className="animate-in fade-in slide-in-from-top-2 duration-300">
+                                                <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2 block">Branch Specialization</label>
+                                                <select
+                                                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                                                    value={staffForm.subDomain}
+                                                    onChange={(e) => setStaffForm({ ...staffForm, subDomain: e.target.value })}
+                                                >
+                                                    {engineeringSubDomains.map(sub => (
+                                                        <option key={sub} value={sub}>{sub}</option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                        )}
                                     </div>
 
                                     <button
                                         onClick={handleAddStaff}
                                         disabled={loading}
-                                        className="w-full bg-gray-900 hover:bg-black text-white font-bold py-3.5 rounded-xl transition-all shadow-lg shadow-gray-200 flex items-center justify-center gap-2 mt-4"
+                                        className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 rounded-2xl transition-all shadow-lg shadow-blue-200 flex items-center justify-center gap-2 mt-6 active:scale-95"
                                     >
-                                        {loading ? 'Processing...' : 'Authorize Staff'}
+                                        <UserPlus size={18} />
+                                        {loading ? 'Authorizing...' : 'Authorize Coordinator'}
                                     </button>
                                 </div>
                             </div>
@@ -765,51 +1122,46 @@ const InstitutionDashboard = ({ contract, wallet, account }) => {
                         {/* Staff Lists */}
                         <div className="lg:col-span-2 space-y-6">
                             {/* Coordinators */}
-                            <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-                                <div className="px-6 py-4 border-b border-gray-100 bg-gray-50/50 flex justify-between items-center">
-                                    <h4 className="font-bold text-gray-900 flex items-center gap-2">
-                                        <div className="w-2 h-2 rounded-full bg-indigo-500"></div>
-                                        Active Coordinators
+                            <div className="bg-white rounded-3xl border border-gray-200 shadow-sm overflow-hidden min-h-[400px]">
+                                <div className="px-8 py-6 border-b border-gray-100 bg-gray-50/50 flex justify-between items-center">
+                                    <h4 className="font-bold text-gray-900 flex items-center gap-3 italic">
+                                        <div className="w-2 h-6 bg-blue-600 rounded-full"></div>
+                                        Authorized Academic Coordinators
                                     </h4>
-                                    <span className="bg-indigo-100 text-indigo-700 text-xs font-bold px-2 py-1 rounded-md">{coordinators.length}</span>
+                                    <span className="bg-blue-100 text-blue-700 text-xs font-black px-3 py-1.5 rounded-xl uppercase tracking-tighter">{coordinators.length}</span>
                                 </div>
                                 <div className="p-0">
                                     {coordinators.length === 0 ? (
-                                        <div className="p-8 text-center text-gray-400 text-sm">No coordinators added yet.</div>
+                                        <div className="flex flex-col items-center justify-center py-24 text-gray-300 italic">
+                                            <Shield size={64} className="mb-4 opacity-20" />
+                                            <p className="text-sm">No specialized coordinators authorized yet.</p>
+                                        </div>
                                     ) : (
-                                        coordinators.map((c, i) => (
-                                            <div key={i} className="px-6 py-4 border-b border-gray-100 last:border-0 flex justify-between items-center hover:bg-gray-50 transition-colors">
-                                                <div className="font-mono text-sm text-gray-600">{c.address}</div>
-                                                <span className="text-xs font-bold text-green-600 bg-green-50 px-2 py-1 rounded-full flex items-center gap-1">
-                                                    <CheckCircle size={10} /> Active
-                                                </span>
-                                            </div>
-                                        ))
-                                    )}
-                                </div>
-                            </div>
-
-                            {/* Handlers */}
-                            <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-                                <div className="px-6 py-4 border-b border-gray-100 bg-gray-50/50 flex justify-between items-center">
-                                    <h4 className="font-bold text-gray-900 flex items-center gap-2">
-                                        <div className="w-2 h-2 rounded-full bg-blue-500"></div>
-                                        Course Handlers
-                                    </h4>
-                                    <span className="bg-blue-100 text-blue-700 text-xs font-bold px-2 py-1 rounded-md">{handlers.length}</span>
-                                </div>
-                                <div className="p-0">
-                                    {handlers.length === 0 ? (
-                                        <div className="p-8 text-center text-gray-400 text-sm">No handlers added yet.</div>
-                                    ) : (
-                                        handlers.map((h, i) => (
-                                            <div key={i} className="px-6 py-4 border-b border-gray-100 last:border-0 flex justify-between items-center hover:bg-gray-50 transition-colors">
-                                                <div className="font-mono text-sm text-gray-600">{h.address}</div>
-                                                <span className="text-xs font-bold text-green-600 bg-green-50 px-2 py-1 rounded-full flex items-center gap-1">
-                                                    <CheckCircle size={10} /> Active
-                                                </span>
-                                            </div>
-                                        ))
+                                        <div className="divide-y divide-gray-100">
+                                            {coordinators.map((c, i) => (
+                                                <div key={i} className="px-8 py-6 flex justify-between items-center hover:bg-blue-50/30 transition-all group">
+                                                    <div>
+                                                        <div className="font-mono text-sm text-gray-900 font-bold mb-1 flex items-center gap-2">
+                                                            <Fingerprint size={14} className="text-gray-400" />
+                                                            {c.address}
+                                                        </div>
+                                                        <div className="flex items-center gap-2">
+                                                            <span className="text-[10px] font-black text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md uppercase tracking-widest border border-blue-100">
+                                                                {c.domain}
+                                                            </span>
+                                                            {c.subDomain && (
+                                                                <span className="text-[10px] font-black text-purple-600 bg-purple-50 px-2 py-0.5 rounded-md uppercase tracking-widest border border-purple-100">
+                                                                    {c.subDomain}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                    <span className="text-xs font-bold text-green-600 bg-green-50 px-3 py-1.5 rounded-xl border border-green-100 flex items-center gap-1.5 uppercase tracking-tighter">
+                                                        <CheckCircle size={14} /> Registered
+                                                    </span>
+                                                </div>
+                                            ))}
+                                        </div>
                                     )}
                                 </div>
                             </div>
@@ -919,75 +1271,188 @@ const InstitutionDashboard = ({ contract, wallet, account }) => {
 
                 {/* Courses Management Tab */}
                 {activeTab === 'courses' && (
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-                        <div className="md:col-span-1">
-                            <div className="bg-white p-6 rounded-2xl border border-gray-200 shadow-sm sticky top-24">
-                                <h3 className="text-lg font-bold text-gray-900 mb-1 flex items-center gap-2">
-                                    <Plus className="text-blue-600" size={20} />
-                                    Create New Course
-                                </h3>
-                                <p className="text-sm text-gray-500 mb-6">Add a course to the blockchain registry</p>
-
-                                <div className="space-y-4">
-                                    <div>
-                                        <label className="text-sm font-bold text-gray-700 mb-2 block">Course Name *</label>
-                                        <input
-                                            type="text"
-                                            placeholder="e.g. Blockchain Fundamentals"
-                                            className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-mono"
-                                            value={newCourseForm.name}
-                                            onChange={(e) => setNewCourseForm({ ...newCourseForm, name: e.target.value })}
-                                        />
-                                    </div>
-
-                                    <div>
-                                        <label className="text-sm font-bold text-gray-700 mb-2 block">Credits *</label>
-                                        <input
-                                            type="number"
-                                            placeholder="e.g. 3"
-                                            className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-mono"
-                                            value={newCourseForm.credits}
-                                            onChange={(e) => setNewCourseForm({ ...newCourseForm, credits: e.target.value })}
-                                        />
-                                    </div>
-
+                    <div className="space-y-8">
+                        {/* Domain Selector */}
+                        <div className="bg-white p-6 rounded-2xl border border-gray-200 shadow-sm">
+                            <h3 className="text-sm font-black text-gray-400 uppercase tracking-widest mb-6 flex items-center gap-2">
+                                <Filter size={14} /> Filter by Domain
+                            </h3>
+                            <div className="flex flex-wrap gap-3">
+                                {domains.map(dom => (
                                     <button
-                                        onClick={handleAddCourse}
-                                        disabled={loading}
-                                        className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3.5 rounded-xl transition-all shadow-lg shadow-blue-200 flex items-center justify-center gap-2 mt-4"
+                                        key={dom}
+                                        onClick={() => {
+                                            setSelectedDomain(dom);
+                                            setNewCourseForm(prev => ({ ...prev, domain: dom }));
+                                        }}
+                                        className={`px-6 py-3 rounded-xl text-xs font-bold uppercase tracking-wider transition-all border
+                                            ${selectedDomain === dom
+                                                ? 'bg-blue-600 border-blue-600 text-white shadow-lg shadow-blue-200 pointer-events-none'
+                                                : 'bg-white border-gray-200 text-gray-500 hover:border-blue-300 hover:text-blue-600'}`}
                                     >
-                                        {loading ? 'Creating...' : 'Publish to Blockchain'}
+                                        {dom}
                                     </button>
-                                </div>
+                                ))}
                             </div>
+
+                            {selectedDomain === 'Engineering' && (
+                                <div className="mt-6 pt-6 border-t border-gray-100 animate-in fade-in slide-in-from-top-2 duration-500">
+                                    <div className="flex items-center gap-2 mb-4">
+                                        <div className="w-1.5 h-4 bg-blue-600 rounded-full"></div>
+                                        <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-[0.2em]">Select Branch</h4>
+                                    </div>
+                                    <div className="flex flex-wrap gap-2">
+                                        {engineeringSubDomains.map(sub => (
+                                            <button
+                                                key={sub}
+                                                onClick={() => {
+                                                    setSelectedSubDomain(sub);
+                                                    setNewCourseForm(prev => ({ ...prev, subDomain: sub }));
+                                                }}
+                                                className={`px-4 py-2.5 rounded-lg text-[10px] font-bold uppercase tracking-widest transition-all
+                                                    ${selectedSubDomain === sub
+                                                        ? 'bg-blue-50 text-blue-700 ring-2 ring-blue-600/20'
+                                                        : 'bg-gray-50 text-gray-400 hover:bg-gray-100 hover:text-gray-600'}`}
+                                            >
+                                                {sub}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
                         </div>
 
-                        <div className="md:col-span-2">
-                            <div className="grid grid-cols-1 gap-4">
-                                {courses.length === 0 ? (
-                                    <div className="text-center py-12 bg-white rounded-2xl border border-dashed border-gray-200">
-                                        <Book className="w-12 h-12 text-gray-300 mx-auto mb-3" />
-                                        <p className="text-gray-500 font-medium">No courses published yet</p>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+                            <div className="md:col-span-1">
+                                <div className="bg-white p-8 rounded-3xl border border-gray-200 shadow-sm sticky top-24">
+                                    <div className="w-12 h-12 bg-blue-50 rounded-2xl flex items-center justify-center text-blue-600 mb-6">
+                                        <Plus size={24} />
+                                    </div>
+                                    <h3 className="text-xl font-bold text-gray-900 mb-1">
+                                        Add New Course
+                                    </h3>
+                                    <p className="text-xs text-gray-500 mb-8 italic">
+                                        Adding course under <span className="text-blue-600 font-bold underline">{selectedDomain}</span>
+                                        {selectedDomain === 'Engineering' && <span className="text-gray-400"> / {selectedSubDomain}</span>}
+                                    </p>
+
+                                    <div className="space-y-5">
+                                        <div>
+                                            <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2 block">Selected Domain</label>
+                                            <select
+                                                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                                                value={newCourseForm.domain}
+                                                onChange={(e) => {
+                                                    const dom = e.target.value;
+                                                    setNewCourseForm({ ...newCourseForm, domain: dom, subDomain: dom === 'Engineering' ? selectedSubDomain : '' });
+                                                    setSelectedDomain(dom);
+                                                }}
+                                            >
+                                                {domains.map(dom => (
+                                                    <option key={dom} value={dom}>{dom}</option>
+                                                ))}
+                                            </select>
+                                        </div>
+
+                                        {newCourseForm.domain === 'Engineering' && (
+                                            <div className="animate-in fade-in slide-in-from-top-2 duration-300">
+                                                <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2 block">Engineering Branch</label>
+                                                <select
+                                                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                                                    value={newCourseForm.subDomain}
+                                                    onChange={(e) => {
+                                                        setNewCourseForm({ ...newCourseForm, subDomain: e.target.value });
+                                                        setSelectedSubDomain(e.target.value);
+                                                    }}
+                                                >
+                                                    {engineeringSubDomains.map(sub => (
+                                                        <option key={sub} value={sub}>{sub}</option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                        )}
+
+                                        <div>
+                                            <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2 block">Course Name *</label>
+                                            <input
+                                                type="text"
+                                                placeholder="e.g. Data Structures"
+                                                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                                                value={newCourseForm.name}
+                                                onChange={(e) => setNewCourseForm({ ...newCourseForm, name: e.target.value })}
+                                            />
+                                        </div>
+
+                                        <div>
+                                            <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2 block">Academic Credits *</label>
+                                            <input
+                                                type="number"
+                                                placeholder="e.g. 4"
+                                                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                                                value={newCourseForm.credits}
+                                                onChange={(e) => setNewCourseForm({ ...newCourseForm, credits: e.target.value })}
+                                            />
+                                        </div>
+
+                                        <button
+                                            onClick={handleAddCourse}
+                                            disabled={loading}
+                                            className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 rounded-2xl transition-all shadow-lg shadow-blue-200 flex items-center justify-center gap-2 mt-6 group active:scale-95"
+                                        >
+                                            {loading ? 'Publishing...' : 'Publish Course'}
+                                            <TrendingUp size={18} className="group-hover:translate-x-1 group-hover:-translate-y-1 transition-transform" />
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="md:col-span-2 space-y-4">
+                                <div className="flex justify-between items-center mb-2 px-2">
+                                    <h4 className="text-sm font-black text-gray-400 uppercase tracking-widest">
+                                        Published in {selectedDomain} {selectedDomain === 'Engineering' && `(${selectedSubDomain})`} ({courses.filter(c => c.domain === selectedDomain && (c.domain !== 'Engineering' || c.subDomain === selectedSubDomain)).length})
+                                    </h4>
+                                </div>
+                                {courses.filter(c => c.domain === selectedDomain && (c.domain !== 'Engineering' || c.subDomain === selectedSubDomain)).length === 0 ? (
+                                    <div className="text-center py-20 bg-white rounded-[2.5rem] border border-dashed border-gray-200">
+                                        <BookOpen className="w-16 h-16 text-gray-100 mx-auto mb-6" />
+                                        <h4 className="text-lg font-bold text-gray-900 mb-2">No Courses Found</h4>
+                                        <p className="text-gray-400 text-sm italic max-w-xs mx-auto">
+                                            No courses have been published under the {selectedDomain}
+                                            {selectedDomain === 'Engineering' && ` (${selectedSubDomain})`} domain yet.
+                                        </p>
                                     </div>
                                 ) : (
-                                    courses.map((course) => (
-                                        <div key={course.id} className="bg-white p-5 rounded-xl border border-gray-200 hover:border-blue-300 transition-all shadow-sm flex justify-between items-center group">
-                                            <div>
-                                                <h4 className="font-bold text-gray-900 text-lg group-hover:text-blue-600 transition-colors">{course.name}</h4>
-                                                <div className="flex items-center gap-4 mt-2 text-sm text-gray-500">
-                                                    <span className="flex items-center gap-1">
-                                                        <Award size={14} /> {course.credits} Credits
-                                                    </span>
-                                                    <span className="px-2 py-0.5 bg-green-50 text-green-700 rounded text-xs font-bold uppercase tracking-wide">
-                                                        {course.status}
-                                                    </span>
+                                    <div className="grid grid-cols-1 gap-4">
+                                        {courses.filter(c => c.domain === selectedDomain && (c.domain !== 'Engineering' || c.subDomain === selectedSubDomain)).map((course) => (
+                                            <div key={course.id} className="bg-white p-6 rounded-[2rem] border border-gray-200 hover:border-blue-300 transition-all shadow-sm flex flex-col sm:flex-row justify-between items-center group relative overflow-hidden">
+                                                <div className="absolute top-0 left-0 w-1.5 h-full bg-blue-600 opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                                                <div className="flex items-center gap-5 w-full">
+                                                    <div className="w-14 h-14 bg-blue-50 rounded-2xl flex items-center justify-center text-blue-600 font-bold shrink-0 group-hover:bg-blue-600 group-hover:text-white transition-all">
+                                                        {course.name.charAt(0)}
+                                                    </div>
+                                                    <div className="flex-1">
+                                                        <div className="flex items-center gap-3">
+                                                            <h4 className="font-bold text-gray-900 text-lg group-hover:text-blue-600 transition-colors uppercase tracking-tight">{course.name}</h4>
+                                                            <span className="px-2 py-0.5 bg-green-50 text-green-700 rounded-md text-[10px] font-black uppercase tracking-tighter border border-green-100">
+                                                                {course.status}
+                                                            </span>
+                                                        </div>
+                                                        <div className="flex items-center gap-4 mt-2 text-xs text-gray-400 font-bold">
+                                                            <span className="flex items-center gap-1.5 uppercase tracking-widest">
+                                                                <Award size={14} className="text-amber-500" /> {course.credits} Credits
+                                                            </span>
+                                                            <span className="flex items-center gap-1.5 uppercase tracking-widest border-l border-gray-100 pl-4">
+                                                                <Fingerprint size={14} /> ID: {course.id.toString().substring(0, 8)}
+                                                            </span>
+                                                        </div>
+                                                    </div>
+                                                    <button className="text-gray-300 hover:text-red-500 p-3 rounded-2xl hover:bg-red-50 transition-all ml-auto">
+                                                        <Trash2 size={20} />
+                                                    </button>
                                                 </div>
                                             </div>
-                                            <button className="text-gray-400 hover:text-red-500 p-2 rounded-lg hover:bg-red-50 transition-all">
-                                                <Trash2 size={18} />
-                                            </button>
-                                        </div>
-                                    ))
+                                        ))}
+                                    </div>
                                 )}
                             </div>
                         </div>

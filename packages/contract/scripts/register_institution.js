@@ -22,7 +22,10 @@ async function main() {
     const tx1 = await contract.registerInstitution(
         account1.address,
         "Anna University",
-        true // isDegreeAwarding
+        true, // isDegreeAwarding
+        5000, // studentCount
+        "AU-12345", // regNumber
+        "admin@annauniv.edu" // email
     );
     await tx1.wait();
     console.log("   ✅ Anna University registered!");
@@ -33,7 +36,10 @@ async function main() {
     const tx2 = await contract.registerInstitution(
         account2.address,
         "Delhi University",
-        false // NOT degree awarding
+        false, // NOT degree awarding
+        8000, // studentCount
+        "DU-67890", // regNumber
+        "admin@du.ac.in" // email
     );
     await tx2.wait();
     console.log("   ✅ Delhi University registered!");
@@ -44,7 +50,10 @@ async function main() {
     const tx3 = await contract.registerInstitution(
         account3.address,
         "Indian Institute of Technology Bombay",
-        true // isDegreeAwarding
+        true, // isDegreeAwarding
+        4000, // studentCount
+        "IIT-55555", // regNumber
+        "admin@iitb.ac.in" // email
     );
     await tx3.wait();
     console.log("   ✅ IIT Bombay registered!");

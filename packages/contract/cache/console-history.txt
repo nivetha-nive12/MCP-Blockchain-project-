@@ -1,0 +1,46 @@
+exit.
+exit
+console.log("Anna University is now officially approved on-chain!");
+);
+  "admin@annauniv.edu"
+  "AU-2024-001", 
+  2, 
+  true, 
+  "0x383F0F3c813dD  "Anna University", 
+await contract.connect(admin).registerInstitution(
+// Register Anna University officially
+const [admin] = await ethers.getSigners();
+const contract = await ethers.getContractAt("ABCSystem", "0x1608bFbf86f0de5D30d080258D8F91e0BAC3217f"); // Use your contract address from the error
+.exit
+await sendEth();
+}
+  console.log("Transferred 50 ETH from", signers[4].address, "to", signers[0].address);
+  await tx.wait();
+  });
+    value: ethers.parseUnits("50.0", "ether")
+    to: signers[0].address,
+  const tx = await signers[4].sendTransaction({
+  const signers = await ethers.getSigners();
+async function sendEth() {
+.exit
+console.log("Success! 50 ETH transferred to your first account.");
+await tx.wait();
+// Wait for it to finish
+});
+  value: ethers.parseEther("50.0")
+  to: si
+const tx = await signers[4].sendTransaction({
+// Send 50 ETH from Account 4 (which has 100 ETH) to your First Account (index 0)
+const signers = await ethers.g
+// Get all accounts
+console.log("Success! 50 ETH transferred to your 
+await tx.wait();
+// Wait for it to finish
+});
+  value: ethers.parseEther("50.0")
+  to: signers[0].address,
+const tx = await signers[4].sendTransaction({
+ has 100 ETH) to your First Account (index 0)
+// Send 50 ETH from Account 4 (which
+const signers = await ethers.g
+// Get all accounts

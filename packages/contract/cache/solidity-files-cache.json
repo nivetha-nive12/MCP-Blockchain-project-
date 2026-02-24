@@ -37,6 +37,43 @@
       "artifacts": [
         "ABCSystem"
       ]
+    },
+    "C:\\Users\\nivet\\MCP_PRO\\MCP-Blockchain-project-\\packages\\contract\\contracts\\ABCSystem.sol": {
+      "lastModificationDate": 1771749908303,
+      "contentHash": "41b683b323e87e5e3fd2e8ce40fbd825",
+      "sourceName": "contracts/ABCSystem.sol",
+      "solcConfig": {
+        "version": "0.8.28",
+        "settings": {
+          "optimizer": {
+            "enabled": true,
+            "runs": 200
+          },
+          "viaIR": true,
+          "evmVersion": "paris",
+          "outputSelection": {
+            "*": {
+              "*": [
+                "abi",
+                "evm.bytecode",
+                "evm.deployedBytecode",
+                "evm.methodIdentifiers",
+                "metadata"
+              ],
+              "": [
+                "ast"
+              ]
+            }
+          }
+        }
+      },
+      "imports": [],
+      "versionPragmas": [
+        "^0.8.28"
+      ],
+      "artifacts": [
+        "ABCSystem"
+      ]
     }
   }
 }

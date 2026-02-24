@@ -9,6 +9,8 @@ import RegisterInstitution from './pages/RegisterInstitution.jsx'
 import NRADashboard from './pages/NRADashboard.jsx'
 import CoordinatorDashboard from './pages/CoordinatorDashboard'
 import HandlerDashboard from './pages/HandlerDashboard'
+import BankDashboard from './pages/BankDashboard'
+import DegreeAwardingDashboard from './pages/DegreeAwardingDashboard'
 import { CONTRACT_ADDRESS } from './config'
 import ContractArtifact from './contract.json'
 import { useState, useEffect } from 'react'
@@ -21,6 +23,7 @@ function App() {
   const [wallet, setWallet] = useState(null) // Signer or wallet object
   const [route, setRoute] = useState('')
   const [copied, setCopied] = useState(false)
+  const [isWrongNetwork, setIsWrongNetwork] = useState(false)
 
   // Initialize Wallet & Contract
   const connectWallet = async () => {
@@ -38,6 +41,17 @@ function App() {
       setAccount(address)
       setProvider(browserProvider)
       setWallet(signer)
+
+      // Network Check
+      const network = await browserProvider.getNetwork()
+      const expectedChainId = BigInt(ContractArtifact.chainId || 1337)
+      if (network.chainId !== expectedChainId) {
+        console.error(`Wrong Network: Expected ${expectedChainId}, got ${network.chainId}`)
+        setIsWrongNetwork(true)
+        // We don't block initialization, but we track the state
+      } else {
+        setIsWrongNetwork(false)
+      }
 
       // Initialize Contract
       const contractAddress = ContractArtifact.address || CONTRACT_ADDRESS;
@@ -159,6 +173,8 @@ function App() {
     if (route === 'handler') return <HandlerDashboard {...authProps} />
     if (route === 'register-institution') return <RegisterInstitution {...authProps} />
     if (route === 'nra') return <NRADashboard {...authProps} />
+    if (route === 'bank') return <BankDashboard {...authProps} connect={connectWallet} />
+    if (route === 'dai') return <DegreeAwardingDashboard {...authProps} />
 
     return (
       <main className="max-w-4xl mx-auto px-6 py-12">
@@ -169,13 +185,23 @@ function App() {
     )
   }
 
+  const dashboardRoutes = ['learner', 'institution', 'coordinator', 'handler', 'nra', 'register-institution', 'bank', 'dai'];
+  const isDashboard = dashboardRoutes.includes(route);
+
   return (
     <div className="min-h-screen bg-gray-100">
-      <Header
-        account={account}
-        connect={connectWallet}
-        disconnect={disconnectWallet}
-      />
+      {!isDashboard && (
+        <Header
+          account={account}
+          connect={connectWallet}
+          disconnect={disconnectWallet}
+        />
+      )}
+      {isWrongNetwork && (
+        <div className="bg-red-600 text-white p-3 text-center text-sm font-bold animate-pulse shadow-lg sticky top-0 z-[100]">
+          ⚠️ WRONG NETWORK: Please switch MetaMask to "Ganache" (Chain ID: {ContractArtifact.chainId || 1337}) to use the Dashboard.
+        </div>
+      )}
       {renderRoute()}
     </div>
   )

@@ -1,6 +1,6 @@
 {
   "name": "ABCSystem",
-  "address": "0x4F56b65D37b2A9f9eEed856cCAfC93861Df44A21",
+  "address": "0xaf4996f745d8ad91788e3a364848c4dac0970348",
   "abi": [
     {
       "type": "constructor",
@@ -86,7 +86,7 @@
         },
         {
           "type": "address",
-          "name": "handler",
+          "name": "coordinator",
           "indexed": true
         },
         {
@@ -209,6 +209,14 @@
         {
           "type": "address",
           "name": "_coordinatorWallet"
+        },
+        {
+          "type": "string",
+          "name": "_domain"
+        },
+        {
+          "type": "string",
+          "name": "_branch"
         }
       ],
       "outputs": []
@@ -226,19 +234,6 @@
         {
           "type": "uint256",
           "name": "_credits"
-        }
-      ],
-      "outputs": []
-    },
-    {
-      "type": "function",
-      "name": "addCourseHandler",
-      "constant": false,
-      "payable": false,
-      "inputs": [
-        {
-          "type": "address",
-          "name": "_handlerWallet"
         }
       ],
       "outputs": []
@@ -268,23 +263,6 @@
         {
           "type": "uint256",
           "name": "_studentCount"
-        }
-      ],
-      "outputs": []
-    },
-    {
-      "type": "function",
-      "name": "assignCredits",
-      "constant": false,
-      "payable": false,
-      "inputs": [
-        {
-          "type": "uint256",
-          "name": "_certId"
-        },
-        {
-          "type": "uint256",
-          "name": "_credits"
         }
       ],
       "outputs": []
@@ -335,16 +313,20 @@
           "name": "courseId"
         },
         {
+          "type": "string",
+          "name": "domain"
+        },
+        {
+          "type": "string",
+          "name": "branch"
+        },
+        {
           "type": "uint8",
           "name": "status"
         },
         {
           "type": "address",
           "name": "verifiedBy"
-        },
-        {
-          "type": "address",
-          "name": "creditedBy"
         },
         {
           "type": "uint256",
@@ -380,6 +362,14 @@
         {
           "type": "address",
           "name": "institutionWallet"
+        },
+        {
+          "type": "string",
+          "name": "assignedDomain"
+        },
+        {
+          "type": "string",
+          "name": "assignedBranch"
         },
         {
           "type": "bool",
@@ -490,16 +480,20 @@
               "name": "courseId"
             },
             {
+              "type": "string",
+              "name": "domain"
+            },
+            {
+              "type": "string",
+              "name": "branch"
+            },
+            {
               "type": "uint8",
               "name": "status"
             },
             {
               "type": "address",
               "name": "verifiedBy"
-            },
-            {
-              "type": "address",
-              "name": "creditedBy"
             },
             {
               "type": "uint256",
@@ -619,6 +613,47 @@
     },
     {
       "type": "function",
+      "name": "getCoordinators",
+      "constant": true,
+      "stateMutability": "view",
+      "payable": false,
+      "inputs": [
+        {
+          "type": "address",
+          "name": "_institution"
+        }
+      ],
+      "outputs": [
+        {
+          "type": "tuple[]",
+          "name": "",
+          "components": [
+            {
+              "type": "address",
+              "name": "wallet"
+            },
+            {
+              "type": "address",
+              "name": "institutionWallet"
+            },
+            {
+              "type": "string",
+              "name": "assignedDomain"
+            },
+            {
+              "type": "string",
+              "name": "assignedBranch"
+            },
+            {
+              "type": "bool",
+              "name": "isActive"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "function",
       "name": "getInstitutionCourses",
       "constant": true,
       "stateMutability": "view",
@@ -708,16 +743,20 @@
               "name": "courseId"
             },
             {
+              "type": "string",
+              "name": "domain"
+            },
+            {
+              "type": "string",
+              "name": "branch"
+            },
+            {
               "type": "uint8",
               "name": "status"
             },
             {
               "type": "address",
               "name": "verifiedBy"
-            },
-            {
-              "type": "address",
-              "name": "creditedBy"
             },
             {
               "type": "uint256",
@@ -737,7 +776,26 @@
     },
     {
       "type": "function",
-      "name": "handlers",
+      "name": "institutionAddresses",
+      "constant": true,
+      "stateMutability": "view",
+      "payable": false,
+      "inputs": [
+        {
+          "type": "uint256",
+          "name": ""
+        }
+      ],
+      "outputs": [
+        {
+          "type": "address",
+          "name": ""
+        }
+      ]
+    },
+    {
+      "type": "function",
+      "name": "institutionCoordinators",
       "constant": true,
       "stateMutability": "view",
       "payable": false,
@@ -745,30 +803,7 @@
         {
           "type": "address",
           "name": ""
-        }
-      ],
-      "outputs": [
-        {
-          "type": "address",
-          "name": "wallet"
         },
-        {
-          "type": "address",
-          "name": "institutionWallet"
-        },
-        {
-          "type": "bool",
-          "name": "isActive"
-        }
-      ]
-    },
-    {
-      "type": "function",
-      "name": "institutionAddresses",
-      "constant": true,
-      "stateMutability": "view",
-      "payable": false,
-      "inputs": [
         {
           "type": "uint256",
           "name": ""
@@ -1059,13 +1094,21 @@
         {
           "type": "string",
           "name": "_ipfsHash"
+        },
+        {
+          "type": "string",
+          "name": "_domain"
+        },
+        {
+          "type": "string",
+          "name": "_branch"
         }
       ],
       "outputs": []
     },
     {
       "type": "function",
-      "name": "verifyCertificate",
+      "name": "validateAndCredit",
       "constant": false,
       "payable": false,
       "inputs": [
@@ -1078,6 +1121,10 @@
           "name": "_isValid"
         },
         {
+          "type": "uint256",
+          "name": "_credits"
+        },
+        {
           "type": "string",
           "name": "_reason"
         }
@@ -1087,5 +1134,5 @@
   ],
   "network": "ganache",
   "chainId": 1337,
-  "deployedAt": "2026-02-15T09:28:46.275Z"
+  "deployedAt": "2026-02-24T10:19:35.151Z"
 }

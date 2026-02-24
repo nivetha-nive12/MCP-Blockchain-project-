@@ -24,12 +24,8 @@ contract ABCSystem {
     struct Coordinator {
         address wallet;
         address institutionWallet;
-        bool isActive;
-    }
-
-    struct CourseHandler {
-        address wallet;
-        address institutionWallet;
+        string assignedDomain;
+        string assignedBranch;
         bool isActive;
     }
 
@@ -63,9 +59,10 @@ contract ABCSystem {
 
         // System fields
         uint256 courseId; // 0 if external/manual, or linked to internal Course
+        string domain;
+        string branch;
         CertStatus status;
         address verifiedBy; // Coordinator
-        address creditedBy; // Handler
         uint256 creditsAssigned;
         uint256 timestamp;
         string rejectionReason;
@@ -74,12 +71,12 @@ contract ABCSystem {
     // State Variables
     mapping(address => Institution) public institutions;
     mapping(address => Coordinator) public coordinators;
-    mapping(address => CourseHandler) public handlers;
     mapping(address => Learner) public learners;
     mapping(uint256 => Course) public courses;
     mapping(uint256 => Certificate) public certificates;
     mapping(address => mapping(address => bool)) public enrolledLearners; // institution => learner => bool
 
+    mapping(address => address[]) public institutionCoordinators;
     address[] public institutionAddresses;
     address[] public learnerAddressesList;
 
@@ -92,8 +89,8 @@ contract ABCSystem {
     event LearnerRegistered(address indexed wallet, string name);
     event CourseAdded(uint256 indexed courseId, string name, address indexed institution);
     event CertificateUploaded(uint256 indexed certId, address indexed learner, string courseName);
+    event CreditsAssigned(uint256 indexed certId, address indexed coordinator, uint256 credits);
     event CertificateVerified(uint256 indexed certId, address indexed verifier, bool approved);
-    event CreditsAssigned(uint256 indexed certId, address indexed handler, uint256 credits);
     event DiplomaIssued(address indexed learner, uint256 date);
     event StudentEnrolled(address indexed institution, address indexed learner);
 
@@ -109,11 +106,6 @@ contract ABCSystem {
 
     modifier onlyCoordinator() {
         require(coordinators[msg.sender].isActive, "Only active Coordinator can perform this action");
-        _;
-    }
-
-    modifier onlyHandler() {
-        require(handlers[msg.sender].isActive, "Only active Course Handler can perform this action");
         _;
     }
 
@@ -211,12 +203,19 @@ contract ABCSystem {
     }
 
     // --- Institution Functions ---
-    function addCoordinator(address _coordinatorWallet) external onlyInstitution {
-        coordinators[_coordinatorWallet] = Coordinator(_coordinatorWallet, msg.sender, true);
-    }
-
-    function addCourseHandler(address _handlerWallet) external onlyInstitution {
-        handlers[_handlerWallet] = CourseHandler(_handlerWallet, msg.sender, true);
+    function addCoordinator(
+        address _coordinatorWallet, 
+        string memory _domain, 
+        string memory _branch
+    ) external onlyInstitution {
+        coordinators[_coordinatorWallet] = Coordinator(
+            _coordinatorWallet, 
+            msg.sender, 
+            _domain, 
+            _branch, 
+            true
+        );
+        institutionCoordinators[msg.sender].push(_coordinatorWallet);
     }
 
     function addCourse(string memory _name, uint256 _credits) external onlyInstitution {
@@ -255,7 +254,9 @@ contract ABCSystem {
         string memory _courseName,
         string memory _institutionName,
         uint256 _duration,
-        string memory _ipfsHash
+        string memory _ipfsHash,
+        string memory _domain,
+        string memory _branch
     ) external {
         require(learners[msg.sender].isRegistered, "Learner not registered");
 
@@ -268,9 +269,10 @@ contract ABCSystem {
             courseDuration: _duration,
             ipfsHash: _ipfsHash,
             courseId: 0, // Manual upload
+            domain: _domain,
+            branch: _branch,
             status: CertStatus.Pending,
             verifiedBy: address(0),
-            creditedBy: address(0),
             creditsAssigned: 0,
             timestamp: block.timestamp,
             rejectionReason: ""
@@ -289,38 +291,41 @@ contract ABCSystem {
         nextCertificateId++;
     }
 
-    // --- Coordinator Functions ---
-    function verifyCertificate(uint256 _certId, bool _isValid, string memory _reason) external onlyCoordinator {
+    // --- Unified Coordinator Functions ---
+    function validateAndCredit(
+        uint256 _certId, 
+        bool _isValid, 
+        uint256 _credits, 
+        string memory _reason
+    ) external onlyCoordinator {
         Certificate storage cert = certificates[_certId];
         require(cert.id != 0, "Certificate not found");
-        require(cert.status == CertStatus.Pending, "Not pending verification");
+        require(cert.status == CertStatus.Pending, "Already processed");
+
+        // Specialized Routing Logic: Ensure coordinator matches certificate domain/branch
+        Coordinator storage coord = coordinators[msg.sender];
+        require(
+            keccak256(bytes(coord.assignedDomain)) == keccak256(bytes(cert.domain)) &&
+            keccak256(bytes(coord.assignedBranch)) == keccak256(bytes(cert.branch)),
+            "Access Denied: You are not authorized for this specialization branch"
+        );
         
         if (_isValid) {
-            cert.status = CertStatus.Verified;
+            cert.status = CertStatus.Credited;
             cert.verifiedBy = msg.sender;
+            cert.creditsAssigned = _credits;
+
+            // Update learner total
+            Learner storage learner = learners[cert.learnerWallet];
+            learner.totalCredits += _credits;
+            
+            emit CreditsAssigned(_certId, msg.sender, _credits);
         } else {
             cert.status = CertStatus.Rejected;
             cert.verifiedBy = msg.sender;
             cert.rejectionReason = _reason;
         }
         emit CertificateVerified(_certId, msg.sender, _isValid);
-    }
-
-    // --- Course Handler Functions ---
-    function assignCredits(uint256 _certId, uint256 _credits) external onlyHandler {
-        Certificate storage cert = certificates[_certId];
-        require(cert.id != 0, "Certificate not found");
-        require(cert.status == CertStatus.Verified, "Certificate must be verified first");
-        
-        cert.creditsAssigned = _credits;
-        cert.creditedBy = msg.sender;
-        cert.status = CertStatus.Credited;
-
-        // Update learner total
-        Learner storage learner = learners[cert.learnerWallet];
-        learner.totalCredits += _credits;
-
-        emit CreditsAssigned(_certId, msg.sender, _credits);
     }
 
     // --- Degree Awarding Institution (DAI) Functions ---
@@ -395,5 +400,14 @@ contract ABCSystem {
             }
         }
         return instCourses;
+    }
+
+    function getCoordinators(address _institution) external view returns (Coordinator[] memory) {
+        address[] memory addrs = institutionCoordinators[_institution];
+        Coordinator[] memory instCoordinators = new Coordinator[](addrs.length);
+        for (uint i = 0; i < addrs.length; i++) {
+            instCoordinators[i] = coordinators[addrs[i]];
+        }
+        return instCoordinators;
     }
 }
