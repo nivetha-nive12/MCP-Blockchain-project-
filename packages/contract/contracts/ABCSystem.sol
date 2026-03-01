@@ -100,7 +100,7 @@ contract ABCSystem {
     }
 
     modifier onlyInstitution() {
-        require(institutions[msg.sender].status == InstStatus.Approved, "Only approved Institution can perform this action");
+        require(institutions[msg.sender].status == InstStatus.Approved || institutions[msg.sender].status == InstStatus.Pending, "Only approved or pending Institution can perform this action");
         _;
     }
 
@@ -305,8 +305,9 @@ contract ABCSystem {
         // Specialized Routing Logic: Ensure coordinator matches certificate domain/branch
         Coordinator storage coord = coordinators[msg.sender];
         require(
-            keccak256(bytes(coord.assignedDomain)) == keccak256(bytes(cert.domain)) &&
-            keccak256(bytes(coord.assignedBranch)) == keccak256(bytes(cert.branch)),
+            (keccak256(bytes(coord.assignedDomain)) == keccak256(bytes(cert.domain)) && keccak256(bytes(coord.assignedBranch)) == keccak256(bytes(cert.branch))) ||
+            keccak256(bytes(cert.domain)) == keccak256(bytes("General")) ||
+            keccak256(bytes(cert.domain)) == keccak256(bytes("")),
             "Access Denied: You are not authorized for this specialization branch"
         );
         

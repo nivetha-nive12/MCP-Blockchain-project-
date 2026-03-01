@@ -42,15 +42,17 @@ function App() {
       setProvider(browserProvider)
       setWallet(signer)
 
-      // Network Check
+      // Universal Localhost Check: Accept both Hardhat (31337) and Ganache (1337)
       const network = await browserProvider.getNetwork()
-      const expectedChainId = BigInt(ContractArtifact.chainId || 1337)
-      if (network.chainId !== expectedChainId) {
-        console.error(`Wrong Network: Expected ${expectedChainId}, got ${network.chainId}`)
+      const chainId = Number(network.chainId)
+      const isLocal = chainId === 31337 || chainId === 1337 || chainId === 8545;
+
+      if (!isLocal) {
+        console.error(`Wrong Network: Expected local node, got ${chainId}`)
         setIsWrongNetwork(true)
-        // We don't block initialization, but we track the state
       } else {
         setIsWrongNetwork(false)
+        console.log("Connected to Local Ecosystem (ID:", chainId, ")")
       }
 
       // Initialize Contract

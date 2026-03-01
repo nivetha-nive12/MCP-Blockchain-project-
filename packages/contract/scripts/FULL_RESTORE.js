@@ -1,17 +1,17 @@
 const hre = require("hardhat");
+const fs = require('fs');
+const path = require('path');
 
 async function main() {
-    // Current Contract Address
-    const contractAddress = "0xee039b701202D6D77591f6dBe837122116A8253e";
+    const artifactPath = path.join(__dirname, '..', '..', 'client', 'src', 'contract.json');
+    const artifact = JSON.parse(fs.readFileSync(artifactPath, 'utf8'));
+    const ABCSystem = await hre.ethers.getContractFactory("ABCSystem");
+    const contract = ABCSystem.attach(artifact.address);
 
-    // Key Addresses
-    const adminAddr = "0xADa43d3261155b3BB9e1950F9F5c4aeB1CBC127F";
+    const adminAddr = "0x0DFa1AD417Db48EF5C3846459E93f1898238215D"; // Hardhat Account #0
     const annaUni = "0x383F0F3c813dDcd68eb645a3Ad761C8B91B70502";
     const csCoord = "0x8cA24e2AD06e098292E1446553E4F2882d18289c";
     const civilCoord = "0x4ae4ba20fa932d194aed20cabc18dc08a12b850b";
-
-    const ABCSystem = await hre.ethers.getContractFactory("ABCSystem");
-    const contract = ABCSystem.attach(contractAddress);
 
     const signers = await hre.ethers.getSigners();
     const adminSigner = signers.find(s => s.address.toLowerCase() === adminAddr.toLowerCase());
@@ -19,39 +19,33 @@ async function main() {
 
     console.log("--- FULL SYSTEM RECONSTRUCTION ---");
 
-    // 1. Anna Uni Apply
-    if (annaSigner) {
-        console.log("Anna University applying...");
-        try {
-            await contract.connect(annaSigner).applyForRegistration(
-                "Anna University",
-                true,
-                "AU-2026",
-                "admin@annauniv.edu",
-                5000
-            );
-            console.log("✅ Anna University Applied.");
-        } catch (e) { console.log("- Anna Apply:", e.message); }
+    if (!adminSigner || !annaSigner) {
+        console.error("Signers not found");
+        return;
     }
 
-    // 2. NRA Approve
-    if (adminSigner) {
-        console.log("NRA Approving Anna University...");
-        try {
-            await contract.connect(adminSigner).reviewInstitution(annaUni, 1, ""); // 1 = Approved
-            console.log("✅ Anna University Approved.");
-        } catch (e) { console.log("- NRA Review:", e.message); }
-    }
+    try {
+        console.log("Force Registering Anna University via Admin...");
+        await contract.connect(adminSigner).registerInstitution(
+            annaUni,
+            "Anna University",
+            true,
+            5000,
+            "AU-2026",
+            "admin@annauniv.edu"
+        );
+        console.log("✅ Anna University Registered & Approved");
+    } catch (e) { console.log(e.message) }
 
     // 3. Setup Staff & Courses
     if (annaSigner) {
         console.log("Registering Courses...");
         const courses = [
             { name: "Operating Systems", credits: 3 },
-            { name: "Water Supply and Waste Water Engineering", credits: 3 },
-            { name: "Data Science", credits: 3 },
-            { name: "Surveying and Levelling", credits: 2 },
-            { name: "TOC", credits: 4 }
+            { name: "Engineering | Civil | Water Supply", credits: 2 },
+            { name: "Engineering | Civil | Surveying", credits: 3 },
+            { name: "Data Science", credits: 4 },
+            { name: "Engineering Mechanics", credits: 3 }
         ];
 
         for (const c of courses) {

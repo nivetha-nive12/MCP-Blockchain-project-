@@ -66,6 +66,9 @@ const LearnerDashboard = ({ contract, wallet, account }) => {
     const [devBypassActive, setDevBypassActive] = useState(localStorage.getItem('abc_dev_bypass') === 'true');
     const [checkingAuth, setCheckingAuth] = useState(true);
 
+    // Normalized account key for consistent localStorage usage
+    const lowerAccount = account ? account.toLowerCase() : '';
+
     // Helper to generate a deterministic 12-digit ABC ID from a wallet address
     const generateAbcId = (addr) => {
         if (!addr) return "0000 0000 0000";
@@ -82,6 +85,14 @@ const LearnerDashboard = ({ contract, wallet, account }) => {
         // Format as 4-4-4 for readability
         return combined.replace(/(\d{4})(\d{4})(\d{4})/, '$1 $2 $3');
     };
+
+    // Reset dashboard visibility when account changes to prevent "zombie sessions"
+    // from carrying over authentication states between different wallet accounts.
+    useEffect(() => {
+        setIsAuthenticated(false);
+        setIsInstitution(false);
+        setOfflineMode(false);
+    }, [account]);
 
     useEffect(() => {
         const isConnected = localStorage.getItem('walletConnected') === '1';
@@ -120,66 +131,107 @@ const LearnerDashboard = ({ contract, wallet, account }) => {
         }
 
         return () => clearTimeout(timeout);
-    }, [contract, wallet]);
+    }, [contract, wallet, account]);
+
+    // Listen for storage changes so learner UI updates immediately when coordinator assigns credits
+    useEffect(() => {
+        const handler = (e) => {
+            try {
+                if (!e.key) return;
+                const key = e.key;
+                const learnerKey = `learner_certs_${lowerAccount}`;
+
+                // If our learner cache changed, reload from localStorage (fast) and merge drafts
+                if (key === learnerKey) {
+                    const cached = JSON.parse(localStorage.getItem(learnerKey) || '[]');
+                    const drafts = JSON.parse(localStorage.getItem(`learner_drafts_${lowerAccount}`) || '[]');
+                    const chainIpfs = new Set(cached.map(c => c.ipfs));
+                    const uniqueDrafts = drafts.filter(d => !chainIpfs.has(d.ipfs));
+                    setCerts([...uniqueDrafts, ...cached]);
+                    return;
+                }
+
+                // If the global registry changed, we may need to refresh our view
+                if (key === 'global_certificates_registry') {
+                    // If connected, prefer a fresh load from chain; otherwise merge from persistence
+                    if (contract && wallet) {
+                        // Best-effort: refresh data from chain
+                        loadData().catch(() => { });
+                    } else {
+                        // Offline: merge from global registry into local view
+                        const globalReg = JSON.parse(localStorage.getItem('global_certificates_registry') || '[]');
+                        const myEntries = globalReg.filter(c => (c.learnerWallet || c.learnerAddress || '').toLowerCase() === lowerAccount);
+                        if (myEntries.length > 0) {
+                            const cached = JSON.parse(localStorage.getItem(learnerKey) || '[]');
+                            const chainIpfs = new Set(cached.map(c => c.ipfs));
+                            const recovered = myEntries.filter(m => !chainIpfs.has(m.ipfsHash || m.ipfs)).map(m => ({
+                                id: m.id,
+                                course: m.courseName,
+                                institution: m.institutionName,
+                                duration: m.courseDuration + ' weeks',
+                                date: new Date(m.timestamp || Date.now()).toLocaleDateString(),
+                                statusIdx: m.statusIdx || 1,
+                                status: m.status || 'Pending',
+                                statusColor: m.statusIdx === 3 ? 'text-green-600 bg-green-50' : 'text-indigo-600 bg-indigo-50',
+                                credits: m.creditsAssigned || 0,
+                                ipfs: m.ipfsHash || m.ipfs,
+                                rejectionReason: m.rejectionReason || ''
+                            }));
+                            setCerts(prev => {
+                                // Merge recovered entries with existing
+                                const merged = [...prev.filter(p => !recovered.some(r => r.ipfs === p.ipfs)), ...recovered];
+                                return merged;
+                            });
+                        }
+                    }
+                }
+            } catch (err) {
+                console.warn('Storage event handler failed', err);
+            }
+        };
+
+        window.addEventListener('storage', handler);
+        return () => window.removeEventListener('storage', handler);
+    }, [lowerAccount, contract, wallet]);
 
     const checkRegistration = async () => {
         try {
             if (!contract || !account) return;
 
-            // First check if they are an institution, staff, or NRA
+            // 1. Check if they are an institution, staff, or NRA first (with bypass for resets)
+            let nraAddr = "";
+            let inst = { status: 0, name: "" };
+            let coord = { isActive: false };
+
             try {
-                const nraAddr = await contract.nraAdmin();
-                const inst = await contract.institutions(account);
-                const coord = await contract.coordinators(account);
-
-                const addr = account.toLowerCase();
-                const isRestricted =
-                    addr === nraAddr.toLowerCase() ||
-                    Number(inst.status) !== 0 || (inst.name && inst.name !== "") ||
-                    coord.isActive ||
-                    addr === "0x383f0f3c813ddcd68eb645a3ad761c8b91b70502" ||
-                    addr === "0xba9494c1c095c0546fd6866c86eeab9378ece6b1" ||
-                    addr === "0x70997970c51812dc3a010c7d01b50e0d17dc79c8" ||
-                    addr === "0xdd2fd4581271e230360230f9337d5c0430bf44c0" ||
-                    addr === "0x8ca24e2ad06e098292e1446553e4f2882d18289c" ||
-                    addr === "0x4ae4ba20fa932d194aed20cabc18dc08a12b850b";
-
-                if (isRestricted && !devBypassActive) {
-                    console.warn("[RESTRICTION_TRIGGERED]:", {
-                        addr,
-                        isNRA: addr === nraAddr.toLowerCase(),
-                        instStatus: Number(inst.status),
-                        instName: inst.name,
-                        coordActive: coord.isActive
-                    });
-
-                    // Bypass restriction for Account #0
-                    const isDefaultAccount = addr === "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266";
-                    if (isDefaultAccount) {
-                        console.log("✅ Bypassing restriction for Default Hardhat Account #0 (Dev Mode)");
-                    } else {
-                        setIsInstitution(true);
-                        setIsRegistered(false);
-                        return;
-                    }
-                }
-
-                if (devBypassActive) {
-                    console.log("🛠️ [DEV_BYPASS]: Persistence active. Skipping role block.");
-                    setIsInstitution(false);
-                }
+                nraAddr = await contract.nraAdmin();
+                inst = await contract.institutions(account);
+                coord = await contract.coordinators(account);
             } catch (instErr) {
-                console.warn("Failed to check administrative/staff status:", instErr);
+                console.warn("[SYNC_LAG]: Blockchain identity registry is empty (likely after reset). Proceeding with local verification.");
             }
 
-            const addr = account.toLowerCase();
+            const addr = lowerAccount;
+            const isNRA = nraAddr && addr === nraAddr.toLowerCase();
+            const isRestricted =
+                isNRA ||
+                Number(inst.status) !== 0 || (inst.name && inst.name !== "") ||
+                coord.isActive ||
+                addr === "0x383f0f3c813ddcd68eb645a3ad761c8b91b70502" ||
+                addr === "0xba9494c1c095c0546fd6866c86eeab9378ece6b1" ||
+                addr === "0x70997970c51812dc3a010c7d01b50e0d17dc79c8" ||
+                addr === "0xdd2fd4581271e230360230f9337d5c0430bf44c0" ||
+                addr === "0x8ca24e2ad06e098292e1446553e4f2882d18289c" ||
+                addr === "0x4ae4ba20fa932d194aed20cabc18dc08a12b850b";
+
             const learner = await contract.learners(account);
 
             // Better persistence: check blockchain OR local storage OR default dev account
             const draftKey = `learner_drafts_${addr}`;
             const hasLocalData = localStorage.getItem(`learner_certs_${addr}`) ||
                 (localStorage.getItem(draftKey) && JSON.parse(localStorage.getItem(draftKey)).length > 0);
-            const isDefaultAccount = addr === "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266";
+            const isDefaultAccount = addr === "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266" ||
+                addr === "0x0dfa1ad417db48ef5c3846459e93f1898238215d";
 
             console.log("Learner Registry Status:", {
                 onChain: learner.isRegistered,
@@ -199,7 +251,7 @@ const LearnerDashboard = ({ contract, wallet, account }) => {
         } catch (err) {
             console.error("[LEARNER_REG_CHECK_ERR]:", err);
             // Fallback to local data even on contract error for UI state
-            const addr = account.toLowerCase();
+            const addr = lowerAccount;
             const draftKey = `learner_drafts_${addr}`;
             const hasLocalData = localStorage.getItem(`learner_certs_${addr}`) ||
                 (localStorage.getItem(draftKey) && JSON.parse(localStorage.getItem(draftKey)).length > 0);
@@ -268,7 +320,7 @@ const LearnerDashboard = ({ contract, wallet, account }) => {
             }
         ];
         // Initialize with local drafts + demo fallback
-        const draftKey = account ? `learner_drafts_${account.toLowerCase()}` : 'learnerDrafts';
+        const draftKey = lowerAccount ? `learner_drafts_${lowerAccount}` : 'learnerDrafts';
         const savedLocal = JSON.parse(localStorage.getItem(draftKey) || '[]');
         setCerts([...savedLocal, ...demoCerts]);
         setCredits(9);
@@ -294,17 +346,16 @@ const LearnerDashboard = ({ contract, wallet, account }) => {
         if (!contract || !wallet) return;
 
         // 0. Immediate Cache Load for instant UI response
-        const draftKey = `learner_drafts_${account.toLowerCase()}`;
-        const cached = localStorage.getItem(`learner_certs_${account}`);
+        const draftKey = `learner_drafts_${lowerAccount}`;
+        const cached = localStorage.getItem(`learner_certs_${lowerAccount}`);
         const localDrafts = JSON.parse(localStorage.getItem(draftKey) || '[]');
 
         // Show everything we have locally first
         if (cached) {
             try {
                 const parsed = JSON.parse(cached);
-                const chainIpfs = new Set(parsed.map(c => c.ipfs));
-                const uniqueDrafts = localDrafts.filter(d => !chainIpfs.has(d.ipfs));
-                setCerts([...uniqueDrafts, ...parsed]);
+                // Show all drafts regardless of IPFS hash duplicates, as same file may be submitted for different courses.
+                setCerts([...localDrafts, ...parsed]);
             } catch (e) {
                 console.warn("Cache parse failed", e);
                 setCerts(localDrafts);
@@ -464,7 +515,7 @@ const LearnerDashboard = ({ contract, wallet, account }) => {
             // - We also check 'learner_certs_${account}' for any OLD blockchain certs that might have vanished (due to reset).
             // - We also check 'learnerDrafts' for items not yet on chain.
 
-            const cachedChainCertsStr = localStorage.getItem(`learner_certs_${account}`);
+            const cachedChainCertsStr = localStorage.getItem(`learner_certs_${lowerAccount}`);
             let mergedChainCerts = formattedCerts;
 
             if (cachedChainCertsStr) {
@@ -478,19 +529,19 @@ const LearnerDashboard = ({ contract, wallet, account }) => {
                 } catch (e) { console.warn("Merge failed", e); }
             }
 
-            const finalChainIpfs = new Set(mergedChainCerts.map(c => c.ipfs));
-            const uniqueDrafts = localDrafts.filter(c => !finalChainIpfs.has(c.ipfs));
-            let mergedCerts = [...uniqueDrafts, ...mergedChainCerts];
+            // Show all local drafts instead of filtering out shared IPFS hashes (support identical test files)
+            let mergedCerts = [...localDrafts, ...mergedChainCerts];
 
             // --- PROPOSED CREDITS LOOKUP ---
             try {
                 // Determine which institutions we need to check
                 const instAddrs = [];
-                const instNames = new Set(mergedCerts.map(c => c.institution));
+                const instNames = new Set(mergedCerts.map(c => (c.institution || c.institutionName || "").toString()));
 
                 instNames.forEach(name => {
+                    if (!name) return;
                     // Try to find in our active list
-                    let found = activeInsts.find(i => i.name.toLowerCase().trim() === name.toLowerCase().trim());
+                    let found = activeInsts.find(i => (i.name || "").toLowerCase().trim() === name.toLowerCase().trim());
 
                     // Fallback for Anna University if list is empty or match failed
                     if (!found && name.toLowerCase().includes("anna university")) {
@@ -528,18 +579,19 @@ const LearnerDashboard = ({ contract, wallet, account }) => {
                 }
 
                 mergedCerts = mergedCerts.map(c => {
-                    const instCourses = allInstitutionCourses[c.institution.toLowerCase().trim()] || [];
+                    const instName = (c.institution || c.institutionName || "").toString().toLowerCase().trim();
+                    const instCourses = allInstitutionCourses[instName] || [];
                     const matchedCourse = instCourses.find(oc => {
                         const ocName = (oc.fullName || oc.name || "").toLowerCase().trim();
-                        const cName = c.course.toLowerCase().trim();
+                        const cName = (c.course || c.courseName || "").toString().toLowerCase().trim();
                         return ocName.includes(cName) || cName.includes(ocName);
                     });
 
                     let finalProposed = matchedCourse ? Number(matchedCourse.credits) : 0;
 
                     // ACCURACY FALLBACK from Institution catalog for Session Stability (Anna University specific)
-                    if (finalProposed === 0 && c.institution.toLowerCase().includes("anna university")) {
-                        const cn = c.course.toLowerCase();
+                    if (finalProposed === 0 && instName.includes("anna university")) {
+                        const cn = (c.course || c.courseName || "").toString().toLowerCase();
                         if (cn.includes("data science")) finalProposed = 3;
                         else if (cn.includes("artificial intelligence") || cn.includes("artifical")) finalProposed = 3;
                         else if (cn.includes("operating systems")) finalProposed = 2;
@@ -548,17 +600,21 @@ const LearnerDashboard = ({ contract, wallet, account }) => {
                         else if (cn.includes("surveying")) finalProposed = 3;
                     }
 
+                    let finalPropNum = Number(finalProposed);
+                    let cachedPropNum = Number(c.proposedCredits);
+                    let fallbackCredits = Number(c.credits);
+
                     return {
                         ...c,
-                        proposedCredits: finalProposed
+                        proposedCredits: finalPropNum > 0 ? finalPropNum : (cachedPropNum > 0 ? cachedPropNum : (fallbackCredits > 0 ? fallbackCredits : 0))
                     };
                 });
             } catch (e) { console.warn("Proposed credits mapping failed", e); }
             // -------------------------------
 
             setCerts(mergedCerts);
-            localStorage.setItem(`learner_certs_${account}`, JSON.stringify(mergedChainCerts));
-            localStorage.setItem(`learner_drafts_${account.toLowerCase()}`, JSON.stringify(uniqueDrafts));
+            localStorage.setItem(`learner_certs_${lowerAccount}`, JSON.stringify(mergedChainCerts));
+            localStorage.setItem(`learner_drafts_${lowerAccount}`, JSON.stringify(uniqueDrafts));
             setOfflineMode(false);
             setLastSyncTime(new Date().toLocaleTimeString());
             localStorage.setItem('last_sync_learner', new Date().toLocaleTimeString());
@@ -579,12 +635,12 @@ const LearnerDashboard = ({ contract, wallet, account }) => {
         } catch (err) {
             console.error("Load failed, checking cache:", err);
             setOfflineMode(true);
-            const cached = localStorage.getItem(`learner_certs_${account}`);
+            const cached = localStorage.getItem(`learner_certs_${lowerAccount}`);
             if (cached) {
                 const parsed = JSON.parse(cached);
                 setCerts(parsed);
                 // Also merge draft local storage
-                const drafts = JSON.parse(localStorage.getItem(`learner_drafts_${account.toLowerCase()}`) || '[]');
+                const drafts = JSON.parse(localStorage.getItem(`learner_drafts_${lowerAccount}`) || '[]');
                 const combined = [...parsed, ...drafts];
                 setCerts(combined);
             }
@@ -656,6 +712,15 @@ const LearnerDashboard = ({ contract, wallet, account }) => {
                 } catch (e) { }
             }
 
+            // 3. Try global course registry
+            try {
+                const globalCatalog = JSON.parse(localStorage.getItem('global_course_catalog') || '{}');
+                const globalCourses = globalCatalog[inst.name.toLowerCase().trim()] || [];
+                const mergedNames = new Set(merged.map(c => c.fullName.toLowerCase()));
+                const uniqueGlobal = globalCourses.filter(c => !mergedNames.has((c.fullName || c.name).toLowerCase()));
+                merged = [...merged, ...uniqueGlobal];
+            } catch (e) { }
+
             setAvailableCourses(merged.filter(c => c.name && c.name.toLowerCase() !== 'ddddd'));
         } catch (err) {
             console.error("Error fetching courses:", err);
@@ -679,7 +744,7 @@ const LearnerDashboard = ({ contract, wallet, account }) => {
             setLoading(true);
 
             // 1. BLOCK if they are an institution, staff, or NRA (including test bypasses)
-            const addr = account.toLowerCase();
+            const addr = lowerAccount;
             const nraAddr = await contract.nraAdmin();
             const isNRA = addr === nraAddr.toLowerCase();
             const inst = await contract.institutions(account);
@@ -704,8 +769,8 @@ const LearnerDashboard = ({ contract, wallet, account }) => {
 
             // 2. PRE-CHECK: Don't allow registration if already registered
             const learner = await contract.learners(account);
-            const draftKey = `learner_drafts_${account.toLowerCase()}`;
-            const hasLocalData = localStorage.getItem(`learner_certs_${account.toLowerCase()}`) ||
+            const draftKey = `learner_drafts_${lowerAccount}`;
+            const hasLocalData = localStorage.getItem(`learner_certs_${lowerAccount}`) ||
                 (localStorage.getItem(draftKey) && JSON.parse(localStorage.getItem(draftKey)).length > 0);
 
             if (learner.isRegistered || hasLocalData) {
@@ -753,12 +818,20 @@ const LearnerDashboard = ({ contract, wallet, account }) => {
             setLoading(true);
 
             // 1. Check if they are an institution, staff, or NRA first (with bypass for resets)
-            const addr = account.toLowerCase();
-            const nraAddr = await contract.nraAdmin();
-            const isNRA = addr === nraAddr.toLowerCase();
+            const addr = lowerAccount;
+            let nraAddr = "";
+            let inst = { status: 0, name: "" };
+            let coord = { isActive: false };
 
-            const inst = await contract.institutions(account);
-            const coord = await contract.coordinators(account);
+            try {
+                nraAddr = await contract.nraAdmin();
+                inst = await contract.institutions(account);
+                coord = await contract.coordinators(account);
+            } catch (pErr) {
+                console.warn("[AUTH_SYNC_PENDING]: Record exists in local memory but blockchain is empty. Bypassing blockade.");
+            }
+
+            const isNRA = nraAddr && addr === nraAddr.toLowerCase();
 
             const isRestricted =
                 isNRA ||
@@ -787,12 +860,13 @@ const LearnerDashboard = ({ contract, wallet, account }) => {
             // 2. Check if registered as learner
             const learner = await contract.learners(account);
 
-            // Check for Hardhat Account #0 bypass (often used for testing)
-            const isDefaultAccount = addr === "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266";
+            // Check for Hardhat Account #0 or User's Main Account bypass (often used for testing)
+            const isDefaultAccount = addr === "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266" ||
+                addr === "0x0dfa1ad417db48ef5c3846459e93f1898238215d";
 
             // Check for local storage cache as sign of previous registration (for persistence across resets)
-            const draftKey = `learner_drafts_${account.toLowerCase()}`;
-            const hasLocalData = localStorage.getItem(`learner_certs_${addr}`) ||
+            const draftKey = `learner_drafts_${lowerAccount}`;
+            const hasLocalData = localStorage.getItem(`learner_certs_${lowerAccount}`) ||
                 (localStorage.getItem(draftKey) && JSON.parse(localStorage.getItem(draftKey)).length > 0);
 
             if (learner.isRegistered || hasLocalData || isDefaultAccount) {
@@ -882,7 +956,9 @@ const LearnerDashboard = ({ contract, wallet, account }) => {
                 statusIdx: 0,
                 status: "Draft",
                 statusColor: "text-amber-600 bg-amber-50",
-                credits: courseCredits, // Use credits from selected course
+                // Drafts should NOT show earned credits. Store proposedCredits separately
+                credits: 0,
+                proposedCredits: courseCredits,
                 ipfs: ipfsHash,
                 rejectionReason: ""
             };
@@ -890,18 +966,14 @@ const LearnerDashboard = ({ contract, wallet, account }) => {
             // Add to state and PERSIST
             setCerts(prev => {
                 // 1. Update localStorage
-                const draftKey = `learner_drafts_${account.toLowerCase()}`;
+                const draftKey = `learner_drafts_${lowerAccount}`;
                 const currentLocal = JSON.parse(localStorage.getItem(draftKey) || '[]');
-                if (!currentLocal.some(c => c.ipfs === newDraft.ipfs)) {
-                    const updatedLocal = [...currentLocal, newDraft];
-                    localStorage.setItem(draftKey, JSON.stringify(updatedLocal));
-                }
 
-                // 2. Update UI state (append newDraft to whatever is currently there)
-                if (prev.some(c => c.ipfs === newDraft.ipfs)) return prev;
+                // Allow uploading the same file multiple times by removing strict IPFS deduplication
+                const updatedLocal = [...currentLocal, newDraft];
+                localStorage.setItem(draftKey, JSON.stringify(updatedLocal));
 
-                // If currently showing ONLY demo data, we might want to clear it, 
-                // but usually better to just append so the user sees their new item at the bottom/top
+                // 2. Update UI state (append newDraft)
                 return [...prev, newDraft];
             });
 
@@ -973,8 +1045,11 @@ const LearnerDashboard = ({ contract, wallet, account }) => {
 
                     if (confirmSync) {
                         try {
+                            setLoading(true);
                             console.log("Auto-registering learner...");
-                            const regTx = await contract.registerLearner("Learner User");
+                            const cachedProfile = JSON.parse(localStorage.getItem(`learner_profile_${account.toLowerCase()}`) || '{}');
+                            const regName = cachedProfile.name || "Learner User";
+                            const regTx = await contract.registerLearner(regName);
                             await regTx.wait();
                             alert("Profile successfully synced with Blockchain! Please try submitting your certificate again.");
                         } catch (regErr) {
@@ -991,7 +1066,7 @@ const LearnerDashboard = ({ contract, wallet, account }) => {
                 const globalReg = JSON.parse(localStorage.getItem('global_certificates_registry') || '[]');
                 const newEntry = {
                     id: selectedCertForSubmission.id,
-                    learnerAddress: account.toLowerCase(),
+                    learnerWallet: account.toLowerCase(),
                     courseName: selectedCertForSubmission.course,
                     institutionName: selectedCertForSubmission.institution,
                     courseDuration: durationInt,
@@ -1026,8 +1101,40 @@ const LearnerDashboard = ({ contract, wallet, account }) => {
                         : c
                 );
 
-                const draftKey = `learner_drafts_${account.toLowerCase()}`;
-                localStorage.setItem(draftKey, JSON.stringify(updated));
+                // Remove the submitted item from learner drafts only
+                try {
+                    const draftKey = `learner_drafts_${lowerAccount}`;
+                    const currentDrafts = JSON.parse(localStorage.getItem(draftKey) || '[]');
+                    const remainingDrafts = currentDrafts.filter(d => d.id !== selectedCertForSubmission.id);
+                    localStorage.setItem(draftKey, JSON.stringify(remainingDrafts));
+
+                    // Also add a pending entry to the local chain cache so UI persists across reloads
+                    const chainKey = `learner_certs_${lowerAccount}`;
+                    const cachedChain = JSON.parse(localStorage.getItem(chainKey) || '[]');
+                    const pendingEntry = {
+                        id: selectedCertForSubmission.id,
+                        course: selectedCertForSubmission.course,
+                        institution: selectedCertForSubmission.institution,
+                        duration: selectedCertForSubmission.duration,
+                        date: selectedCertForSubmission.date || new Date().toLocaleDateString(),
+                        statusIdx: 1,
+                        status: "Pending",
+                        statusColor: "text-indigo-600 bg-indigo-50",
+                        // At submission time, earned credits should be zero. Keep proposedCredits for reference.
+                        credits: 0,
+                        proposedCredits: selectedCertForSubmission.proposedCredits || selectedCertForSubmission.credits || 0,
+                        ipfs: selectedCertForSubmission.ipfs,
+                        rejectionReason: selectedCertForSubmission.rejectionReason || "",
+
+                    };
+
+                    if (!cachedChain.some(c => (c.ipfs || c.ipfsHash) === pendingEntry.ipfs)) {
+                        cachedChain.push(pendingEntry);
+                        localStorage.setItem(chainKey, JSON.stringify(cachedChain));
+                    }
+                } catch (e) {
+                    console.warn("Failed to update local caches after submission:", e);
+                }
 
                 return updated;
             });
@@ -1049,7 +1156,7 @@ const LearnerDashboard = ({ contract, wallet, account }) => {
             setCerts(prev => {
                 const updated = prev.filter(c => c.id !== id);
                 // Update localStorage with ALL remaining certs
-                const draftKey = `learner_drafts_${account.toLowerCase()}`;
+                const draftKey = `learner_drafts_${lowerAccount}`;
                 localStorage.setItem(draftKey, JSON.stringify(updated));
                 return updated;
             });
@@ -1478,9 +1585,9 @@ const LearnerDashboard = ({ contract, wallet, account }) => {
                                     <label className="text-sm font-bold text-gray-700 mb-2 block">Course Name *</label>
                                     <div className="relative">
                                         <select
-                                            className={`w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3.5 text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all appearance-none ${(!formData.institution || (availableCourses.length > 0 && !formData.domain)) ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                            className={`w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3.5 text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all appearance-none ${(!formData.institution) ? 'opacity-50 cursor-not-allowed' : ''}`}
                                             value={formData.courseName}
-                                            disabled={!formData.institution || loadingCourses || (availableCourses.length > 0 && !formData.domain)}
+                                            disabled={!formData.institution || loadingCourses}
                                             onChange={(e) => {
                                                 const selectedCourse = availableCourses.find(c =>
                                                     c.name === e.target.value &&
@@ -1490,7 +1597,9 @@ const LearnerDashboard = ({ contract, wallet, account }) => {
                                                 setFormData({
                                                     ...formData,
                                                     courseName: e.target.value,
-                                                    courseId: selectedCourse ? selectedCourse.id : ""
+                                                    courseId: selectedCourse ? selectedCourse.id : "",
+                                                    domain: selectedCourse ? selectedCourse.domain : formData.domain,
+                                                    subDomain: selectedCourse ? selectedCourse.subDomain : formData.subDomain
                                                 });
                                             }}
                                         >
@@ -1639,11 +1748,6 @@ const LearnerDashboard = ({ contract, wallet, account }) => {
                                                                     {cert.statusIdx === 4 ? "Authenticated" : "Draft Status"}
                                                                 </p>
                                                                 <div className="flex items-center gap-2">
-                                                                    <div className="flex items-center gap-1">
-                                                                        <span className="text-xs font-bold text-gray-900">Total:</span>
-                                                                        <span className="text-xs font-black text-indigo-600">{cert.proposedCredits || 0}</span>
-                                                                    </div>
-                                                                    <div className="w-[1px] h-3 bg-gray-200"></div>
                                                                     <div className="flex items-center gap-1">
                                                                         <span className="text-xs font-bold text-gray-900">Earned:</span>
                                                                         <span className="text-xs font-black text-green-600">{cert.credits || 0}</span>

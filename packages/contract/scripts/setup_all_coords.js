@@ -1,40 +1,47 @@
 const hre = require("hardhat");
+const fs = require('fs');
+const path = require('path');
 
 async function main() {
-    const contractAddress = "0xaf4996f745d8ad91788e3a364848c4dac0970348";
+    const artifactPath = path.join(__dirname, '..', '..', 'client', 'src', 'contract.json');
+    const artifact = JSON.parse(fs.readFileSync(artifactPath, 'utf8'));
+    const ABCSystem = await hre.ethers.getContractFactory("ABCSystem");
+    const contract = ABCSystem.attach(artifact.address);
+
+    const annaUni = "0x383F0F3c813dDcd68eb645a3Ad761C8B91B70502";
     const csCoord = "0x8cA24e2AD06e098292E1446553E4F2882d18289c";
     const civilCoord = "0x4ae4ba20fa932d194aed20cabc18dc08a12b850b";
-    const annaUni = "0x383F0F3c813dDcd68eb645a3Ad761C8B91B70502";
-
-    const ABCSystem = await hre.ethers.getContractFactory("ABCSystem");
-    const contract = ABCSystem.attach(contractAddress);
 
     const signers = await hre.ethers.getSigners();
-    let annaSigner = null;
-    for (const s of signers) {
-        if (s.address.toLowerCase() === annaUni.toLowerCase()) {
-            annaSigner = s;
-            break;
-        }
-    }
+    const annaSigner = signers.find(s => s.address.toLowerCase() === annaUni.toLowerCase());
 
     if (!annaSigner) {
-        console.log("Anna University wallet not found in local signers. Attempting to use Account #0 as pseudo-admin if possible.");
-        // We might need to impersonate or the user might be using a specific Ganache setup where they have the keys.
+        console.error("Anna signer not found! Ensure Ganache is running with the correct mnemonic.");
         return;
     }
 
-    console.log("Found Anna University signer. Setting up both coordinators...");
+    console.log("Setting up coordinators and courses for Anna University...");
 
-    // Setup CS Coordinator
-    const tx1 = await contract.connect(annaSigner).addCoordinator(csCoord, "Engineering", "Computer Science");
-    await tx1.wait();
-    console.log("✅ CS Coordinator (0x8cA) Activated for Anna University.");
+    try {
+        console.log("Adding Operating Systems...");
+        await contract.connect(annaSigner).addCourse("Operating Systems", 3);
+        console.log("Adding Water Supply and Waste Water Engineering...");
+        await contract.connect(annaSigner).addCourse("Water Supply and Waste Water Engineering", 3);
+        console.log("Adding Data Science...");
+        await contract.connect(annaSigner).addCourse("Data Science", 3);
+        console.log("Adding Surveying and Levelling...");
+        await contract.connect(annaSigner).addCourse("Surveying and Levelling", 2);
+        console.log("Adding TOC...");
+        await contract.connect(annaSigner).addCourse("TOC", 4);
+    } catch (e) { console.log("- Course error:", e.message); }
 
-    // Setup Civil Coordinator
-    const tx2 = await contract.connect(annaSigner).addCoordinator(civilCoord, "Engineering", "Civil");
-    await tx2.wait();
-    console.log("✅ Civil Coordinator (0x4ae) Activated for Anna University.");
+    try {
+        console.log("Adding CS Coordinator...");
+        await contract.connect(annaSigner).addCoordinator(csCoord, "Engineering", "Computer Science");
+        console.log("Adding Civil Coordinator...");
+        await contract.connect(annaSigner).addCoordinator(civilCoord, "Engineering", "Civil");
+    } catch (e) { console.log("- Coordinator error:", e.message); }
+
+    console.log("Done setting up.");
 }
-
 main().catch(console.error);

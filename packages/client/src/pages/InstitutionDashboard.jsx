@@ -619,29 +619,38 @@ const InstitutionDashboard = ({ contract, wallet, account }) => {
 
         try {
             setLoading(true);
-            console.log("Adding Specialized Coordinator:", staffForm.address, staffForm.domain, staffForm.subDomain);
+            console.log("Adding Specialized Staff:", staffForm.address);
 
-            const tx = await contract.addCoordinator(
-                staffForm.address,
-                staffForm.domain,
-                staffForm.subDomain
-            );
-            await tx.wait();
+            let chainSuccess = false;
+            try {
+                const tx = await contract.addCoordinator(
+                    staffForm.address,
+                    staffForm.domain,
+                    staffForm.subDomain
+                );
+                await tx.wait();
+                chainSuccess = true;
+            } catch (chainErr) {
+                console.warn("Chain sync pending (possibly reset). Saving staff to Persistent Registry locally.");
+            }
 
-            alert(`Coordinator for ${staffForm.subDomain || staffForm.domain} added successfully!`);
-
-            // Update local list (Optimistic) and Persist
+            // Update Staff List (Always update persistent layer)
             const newCoord = {
                 address: staffForm.address,
                 domain: staffForm.domain,
                 subDomain: staffForm.subDomain,
-                active: true
+                active: true,
+                isRecovered: !chainSuccess
             };
-            const newCoordinators = [...coordinators, newCoord];
-            setCoordinators(newCoordinators);
-            localStorage.setItem(`inst_coordinators_${account.toLowerCase()}`, JSON.stringify(newCoordinators));
 
-            setStaffForm({ ...staffForm, address: '' }); // Reset address only
+            const currentCoords = JSON.parse(localStorage.getItem(`inst_coordinators_${account.toLowerCase()}`) || '[]');
+            const updatedCoordinators = [...currentCoords.filter(c => c.address.toLowerCase() !== staffForm.address.toLowerCase()), newCoord];
+
+            setCoordinators(updatedCoordinators);
+            localStorage.setItem(`inst_coordinators_${account.toLowerCase()}`, JSON.stringify(updatedCoordinators));
+
+            alert(chainSuccess ? `Coordinator added on Blockchain!` : `Coordinator registered in Local Persistence Layer (Blockchain Sync Pending).`);
+            setStaffForm({ ...staffForm, address: '' });
 
         } catch (err) {
             console.error("Error adding staff:", err);
@@ -674,27 +683,39 @@ const InstitutionDashboard = ({ contract, wallet, account }) => {
             } catch (chainErr) {
                 console.error("Blockchain transaction failed:", chainErr);
 
-                // Check if it's a revert (likely account not registered on-chain)
+                // Check if it's a revert (likely account not registered or approved on-chain)
                 if (chainErr.message.includes("revert") || chainErr.message.includes("missing revert data")) {
-                    const confirmSync = window.confirm(
-                        "Blockchain Alert: Your institution wallet is recognized by the UI but not officially approved on this blockchain state (likely after a reset).\n\n" +
-                        "Would you like to auto-register your institution on the blockchain right now to fix this?"
-                    );
+                    // Check actual status on-chain to give a better message
+                    try {
+                        const inst = await contract.institutions(account);
+                        const actualStatus = Number(inst.status);
 
-                    if (confirmSync) {
-                        try {
-                            console.log("Submitting Blockchain Application...");
-                            const applyTx = await contract.applyForRegistration(
-                                institutionName, isDegreeAwarding,
-                                "REG-" + Date.now(), "registry@abc.edu", 200
+                        if (actualStatus === 1) { // Pending
+                            console.warn("Institution registration is PENDING. But allowed to proceed.");
+                        } else if (actualStatus === 0 || actualStatus === 3) { // Unregistered or Rejected
+                            const confirmSync = window.confirm(
+                                "Blockchain Alert: Your institution wallet is recognized by the UI but not officially approved on this blockchain state (likely after a reset).\n\n" +
+                                "Would you like to auto-register your institution on the blockchain right now to fix this?"
                             );
-                            await applyTx.wait();
-                            alert("Application submitted to Blockchain successfully! Now, please switch to the NRA Admin wallet at '#/nra' to Approve your institution.");
-                        } catch (regErr) {
-                            alert("Application failed: " + regErr.message);
+
+                            if (confirmSync) {
+                                try {
+                                    console.log("Submitting Blockchain Application...");
+                                    const applyTx = await contract.applyForRegistration(
+                                        institutionName, isDegreeAwarding,
+                                        "REG-" + Date.now(), "registry@abc.edu", 200
+                                    );
+                                    await applyTx.wait();
+                                    alert("Application submitted to Blockchain successfully! Now, please switch to the NRA Admin wallet at '#/nra' to Approve your institution.");
+                                } catch (regErr) {
+                                    alert("Application failed: " + (regErr.reason || regErr.message));
+                                }
+                            }
+                            return;
                         }
+                    } catch (e) {
+                        console.error("Failed to check status during error handling:", e);
                     }
-                    return;
                 }
                 throw chainErr;
             }

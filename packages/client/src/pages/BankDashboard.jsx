@@ -61,55 +61,39 @@ const BankDashboard = ({ contract, wallet, account, connect }) => {
         try {
             setLoading(true);
             const addr = account.toLowerCase();
-            const nraAddr = (await contract.nraAdmin()).toLowerCase();
+
+            // Fetch state for checks
+            let nraAddr = "";
+            let inst = { name: "" };
+            let learner = { isRegistered: false };
+
+            try {
+                nraAddr = (await contract.nraAdmin()).toLowerCase();
+                inst = await contract.institutions(account);
+                learner = await contract.learners(account);
+            } catch (e) {
+                console.warn("Blockchain sync lagging. Proceeding with Local Persistence verification...");
+            }
 
             // MASTER DAI LIST: Authorized authorities allowed to see the Registry
             const MASTER_DAI_LIST = [
-                "0x58546635a1adf3695006a3a5A6a5FEe0B5aE3149"  // New Degree Awarding Wallet
+                "0x58546635a1adf3695006a3a5a6a5fee0b5ae3149"  // New Degree Awarding Wallet
             ].map(a => a.toLowerCase());
 
-            // MASTER BLOCKLIST: Authorities strictly forbidden from the passbook portal
-            const MASTER_BLOCKLIST = [
-                "0x383f0f3c813ddcd68eb645a3ad761c8b91b70502", // Old Anna Univ
-                nraAddr,                                     // NRA Admin
-                "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266", // Hardhat 0
-                "0xada43d3261155b3bb9e1950f9f5c4aeb1cbc127f"  // Master Dev (CBC127F)
-            ].map(a => a.toLowerCase());
-
-            // 1. DAI AUTHORITY ACCESS: Grant access to the authorized Registry view
+            // 1. DAI AUTHORITY IMMUTABLE ACCESS: Always allow entry for master audit wallets
             if (MASTER_DAI_LIST.includes(addr)) {
-                console.log("DAI Authority Detected. Opening Registry...");
+                console.log("DAI Authority Verified via Immutable Registry. Opening Audit Terminal...");
                 setUserRole('institution');
                 await loadAllDataForAuthority();
                 return;
             }
 
-            // 2. HARD BLOCKADE: Deny access to blocklisted authorities or generic institutions
-            const inst = await contract.institutions(account);
-            if (MASTER_BLOCKLIST.includes(addr) || (inst.name && inst.name !== "")) {
-                console.log("Authority Node Blocked/Restricted.");
-                setUserRole('unauthorized');
-                return;
-            }
-
-            // 3. REGISTERED LEARNER ACCESS (Personal Passbook)
-            const learner = await contract.learners(account);
-            if (learner.isRegistered) {
-                setUserRole('learner');
-                setMyData({
-                    name: learner.name,
-                    credits: Number(learner.totalCredits),
-                    abcId: generateAbcId(account)
-                });
-                await fetchLearnerCredits(account);
-                return;
-            }
-
-            // 4. FINAL SECURITY CATCH
+            // 2. HARD BLOCKADE: Deny access to everyone else (Learners, generic institutions, NRA Admin, etc.)
+            console.log("Authority Node Blocked/Restricted.");
             setUserRole('unauthorized');
 
         } catch (err) {
-            console.error("Access verification failed:", err);
+            console.error("Critical Security Sync failed:", err);
             setUserRole('unauthorized');
         } finally {
             setLoading(false);
@@ -127,15 +111,33 @@ const BankDashboard = ({ contract, wallet, account, connect }) => {
                 blockchainAddrs = addrs || [];
             } catch (e) { console.warn("Registry scan using Local Persistence fallback."); }
 
-            // 2. Discovery: Rely strictly on official Blockchain Registry
-            // We no longer scan local storage for discovery to prevent 'ghost' or unregistered users.
-            const allKnownAddresses = new Set(blockchainAddrs.map(a => a.toLowerCase()));
+            // 2. Discovery: Blockchain + Global Audit Registry + Local Profiles
+            const discoverable = new Set(blockchainAddrs.map(a => a.toLowerCase()));
 
-            const discoveryList = Array.from(allKnownAddresses);
+            // Aggressive Recovery: Scan Global Ledger for historical approvals
+            try {
+                const globalLedger = JSON.parse(localStorage.getItem('global_certificates_registry') || '[]');
+                globalLedger.forEach(item => {
+                    if (item.learnerWallet) discoverable.add(item.learnerWallet.toLowerCase());
+                });
+            } catch (e) { }
+
+            // Aggressive Recovery: Scan all local storage for valid student profiles
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key && key.startsWith('learner_profile_')) {
+                    const addr = key.replace('learner_profile_', '').toLowerCase();
+                    if (addr.startsWith('0x')) discoverable.add(addr);
+                }
+            }
+
+            const discoveryList = Array.from(discoverable);
             const breakdowns = {};
             const formattedLearners = [];
 
             // 3. Deep Retrieval: Merge "Other Dashboard" (Local) with Chain
+            const masterGlobalLedger = JSON.parse(localStorage.getItem('global_certificates_registry') || '[]');
+
             for (const addr of discoveryList) {
                 const lowerAddr = addr.toLowerCase();
                 let chainCerts = [];
@@ -146,26 +148,24 @@ const BankDashboard = ({ contract, wallet, account, connect }) => {
                     chainData = await contract.learners(addr);
                 } catch (e) { }
 
-                // STRICT FILTER: Only show learners officially registered on the blockchain
-                if (!chainData || !chainData.isRegistered) continue;
-
                 let localCerts = [];
                 let localName = "";
                 try {
-                    const certCache = localStorage.getItem(`learner_certs_${lowerAddr}`);
                     const profileCache = localStorage.getItem(`learner_profile_${lowerAddr}`);
+                    if (profileCache) localName = JSON.parse(profileCache).name;
 
-                    if (certCache) {
-                        localCerts = JSON.parse(certCache).map(c => ({
-                            id: c.id,
-                            course: c.course || c.courseName,
-                            institution: c.institution || c.institutionName,
-                            credits: Number(c.credits) || Number(c.creditsAssigned) || 0,
-                            status: (c.statusIdx === 4 || c.status === "Credits Assigned" || c.status === "Verified") ? 3 : 0
-                        }));
-                    }
-                    if (profileCache) {
-                        localName = JSON.parse(profileCache).name;
+                    const cachedCerts = localStorage.getItem(`learner_certs_${lowerAddr}`);
+                    if (cachedCerts) {
+                        localCerts = JSON.parse(cachedCerts)
+                            .filter(c => (c.statusIdx === 4 || c.status === "Credits Assigned" || c.status === "Verified" || c.status === "Credited") && Number(c.credits) > 0)
+                            .map(c => ({
+                                id: c.id,
+                                course: c.course || c.courseName,
+                                institution: c.institution || c.institutionName,
+                                credits: Number(c.credits),
+                                status: 3,
+                                domain: c.domain || "General"
+                            }));
                     }
                 } catch (e) { }
 
@@ -175,7 +175,8 @@ const BankDashboard = ({ contract, wallet, account, connect }) => {
                     course: c.courseName,
                     institution: c.institutionName,
                     credits: Number(c.creditsAssigned),
-                    status: Number(c.status)
+                    status: Number(c.status),
+                    domain: c.domain || "General"
                 }))];
 
                 const chainIds = new Set(mergedCerts.map(c => c.id));
@@ -183,17 +184,38 @@ const BankDashboard = ({ contract, wallet, account, connect }) => {
                     if (!chainIds.has(lc.id)) mergedCerts.push(lc);
                 });
 
-                const finalApproved = mergedCerts.filter(c => c.status === 3 || c.credits > 0);
+                const finalApproved = mergedCerts.filter(c => c.status === 3 && c.credits > 0);
                 breakdowns[lowerAddr] = finalApproved;
                 const totalCredits = finalApproved.reduce((sum, c) => sum + (c.credits || 0), 0);
 
-                if (totalCredits > 0 || (chainData.isRegistered && Number(chainData.totalCredits) > 0)) {
+                // --- Domain Logic ---
+                const domainCounts = {};
+                for (const cert of finalApproved) {
+                    const d = cert.domain || "General";
+                    if (!domainCounts[d]) domainCounts[d] = 0;
+                    domainCounts[d] += cert.credits;
+                }
+                const domainBreakdownArray = Object.entries(domainCounts)
+                    .map(([name, credits]) => ({ name, credits }))
+                    .sort((a, b) => b.credits - a.credits);
+
+                const eligibleDomains = domainBreakdownArray.filter(d => d.credits >= 18);
+                const isEligible = eligibleDomains.length > 0;
+                // --------------------
+
+                if (totalCredits > 0 || (chainData?.isRegistered)) {
                     formattedLearners.push({
                         address: lowerAddr,
                         abcId: generateAbcId(lowerAddr),
-                        name: chainData.name || localName || "Learner " + lowerAddr.slice(2, 6).toUpperCase(),
-                        credits: Number(chainData.totalCredits) || totalCredits,
-                        isRegistered: true
+                        name: chainData?.name || localName || "Learner " + lowerAddr.slice(2, 6).toUpperCase(),
+                        credits: totalCredits,
+                        domains: domainBreakdownArray,
+                        eligibleDomains: eligibleDomains,
+                        isEligible: isEligible,
+                        isRegistered: true,
+                        isRecovered: !chainData?.isRegistered,
+                        diplomaIssued: chainData ? chainData.diplomaIssued : false,
+                        diplomaDate: chainData && chainData.diplomaDate && Number(chainData.diplomaDate) > 0 ? new Date(Number(chainData.diplomaDate) * 1000).toLocaleDateString() : null
                     });
                 }
             }
@@ -208,8 +230,8 @@ const BankDashboard = ({ contract, wallet, account, connect }) => {
             setStats({
                 totalLearners: formattedLearners.length,
                 totalCreditsInSystem: sysTotal,
-                eligibleForDiploma: formattedLearners.filter(l => l.credits >= 18).length,
-                diplomasIssued: 0
+                eligibleForDiploma: formattedLearners.filter(l => l.isEligible && !l.diplomaIssued).length,
+                diplomasIssued: formattedLearners.filter(l => l.diplomaIssued).length
             });
             setLastSyncTime(new Date().toLocaleTimeString());
 
@@ -226,7 +248,7 @@ const BankDashboard = ({ contract, wallet, account, connect }) => {
             const lowerAddr = addr.toLowerCase();
             const certs = await contract.getLearnerCertificates(addr);
             const chainApproved = certs
-                .filter(c => Number(c.status) === 3)
+                .filter(c => Number(c.status) === 3 && Number(c.creditsAssigned) > 0)
                 .map(c => ({
                     id: Number(c.id),
                     course: c.courseName,
@@ -239,7 +261,7 @@ const BankDashboard = ({ contract, wallet, account, connect }) => {
                 const cached = localStorage.getItem(`learner_certs_${lowerAddr}`);
                 if (cached) {
                     localApproved = JSON.parse(cached)
-                        .filter(c => c.statusIdx === 4 || c.status === "Credits Assigned" || c.status === "Verified")
+                        .filter(c => (c.statusIdx === 4 || c.status === "Credits Assigned" || c.status === "Verified" || c.status === "Credited") && Number(c.credits) > 0)
                         .map(c => ({
                             id: c.id,
                             course: c.course,
@@ -255,9 +277,29 @@ const BankDashboard = ({ contract, wallet, account, connect }) => {
                 if (!chainIds.has(la.id)) merged.push(la);
             });
 
+            // Calculate exact sum
+            const totalCredits = merged.reduce((sum, c) => sum + (c.credits || 0), 0);
+
             setLearnerBreakdowns(prev => ({ ...prev, [lowerAddr]: merged }));
+            setMyData(prev => prev ? { ...prev, credits: totalCredits } : prev);
         } catch (err) {
             console.error("Detail fetch failed:", err);
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleIssueDiploma = async (learnerAddress) => {
+        if (!confirm("Are you sure you want to officially issue a diploma for this learner? This action is permanent and will be minted on the blockchain.")) return;
+        try {
+            setLoading(true);
+            const tx = await contract.issueDiploma(learnerAddress);
+            await tx.wait();
+            alert("Diploma Officially Issued & Minted!");
+            await loadAllDataForAuthority(); // Refresh Master View
+        } catch (err) {
+            console.error("Diploma issuance failed:", err);
+            alert("Failed to issue diploma: " + (err.reason || err.message));
         } finally {
             setLoading(false);
         }
@@ -343,8 +385,13 @@ const BankDashboard = ({ contract, wallet, account, connect }) => {
                     </div>
                 </div>
                 <div className="flex items-center gap-4">
-                    <button onClick={loadAllDataForAuthority} className="p-3 bg-indigo-50 text-indigo-600 rounded-2xl hover:bg-indigo-100 transition-all border border-indigo-100" title="Force Audit Sync">
-                        <RefreshCw size={20} className={loading ? "animate-spin" : ""} />
+                    <div className="hidden md:flex flex-col items-end mr-2">
+                        <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest italic">Data Integrity</span>
+                        <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 rounded-md border border-emerald-100 uppercase">Persistence Active</span>
+                    </div>
+                    <button onClick={loadAllDataForAuthority} className="p-3 bg-indigo-50 text-indigo-600 rounded-2xl hover:bg-indigo-100 transition-all border border-indigo-100 flex items-center gap-2" title="Restore Data from Persistence Layer">
+                        <Database size={20} className={loading ? "animate-spin" : ""} />
+                        <span className="text-xs font-black uppercase tracking-tight pr-2">Restore Data</span>
                     </button>
                     <button onClick={() => window.location.hash = '#/roles'} className="p-3 bg-slate-100 text-slate-500 hover:text-indigo-600 rounded-2xl transition-all border border-slate-100">
                         <ArrowLeft size={20} />
@@ -353,6 +400,20 @@ const BankDashboard = ({ contract, wallet, account, connect }) => {
             </nav>
 
             <main className="max-w-7xl mx-auto px-10 py-12">
+                {/* RECOVERY BANNER */}
+                {userRole === 'learner' && myData?.isLocalOnly && (
+                    <div className="mb-10 bg-amber-50 border border-amber-200 p-6 rounded-[2.5rem] flex items-center justify-between animate-pulse">
+                        <div className="flex items-center gap-4 text-amber-800">
+                            <ShieldAlert size={24} className="text-amber-500" />
+                            <div>
+                                <h4 className="font-black uppercase text-sm tracking-tight text-amber-900 leading-none mb-1">System Recovery: Local Persistence Active</h4>
+                                <p className="text-[11px] font-bold text-amber-700 italic uppercase tracking-wider">Blockchain identity reset detected. Your data has been restored from Iron-Clad Persistence.</p>
+                            </div>
+                        </div>
+                        <span className="text-[9px] font-black bg-amber-200 text-amber-900 px-3 py-1 rounded-full uppercase italic">Safety Fallback Active</span>
+                    </div>
+                )}
+
                 {userRole === 'learner' ? (
                     <div className="animate-in fade-in slide-in-from-bottom-6 duration-700">
                         <div className="grid grid-cols-1 lg:grid-cols-3 gap-10">
@@ -437,7 +498,11 @@ const BankDashboard = ({ contract, wallet, account, connect }) => {
                                                 <h2 className="text-3xl font-black text-slate-900 uppercase tracking-tight">{l.name}</h2>
                                                 <div className="flex items-center gap-4 mt-2">
                                                     <span className="text-[11px] font-black text-indigo-400 uppercase tracking-[0.2em] bg-indigo-50 px-3 py-1 rounded-lg">ID: {l.abcId}</span>
-                                                    {l.credits >= 18 && <span className="text-[10px] font-black text-emerald-600 bg-emerald-50 px-3 py-1 rounded-lg uppercase tracking-widest border border-emerald-100 flex items-center gap-1"><Shield size={10} /> Eligible for Degree</span>}
+                                                    {l.diplomaIssued ? (
+                                                        <span className="text-[10px] font-black text-white bg-indigo-600 px-4 py-1.5 rounded-lg uppercase tracking-widest shadow-md flex items-center gap-1.5"><Award size={12} /> Diploma Graduated ({l.diplomaDate})</span>
+                                                    ) : l.isEligible ? (
+                                                        <button onClick={() => handleIssueDiploma(l.address)} className="text-[10px] font-black text-white bg-emerald-600 hover:bg-emerald-700 px-4 py-1.5 rounded-lg uppercase tracking-widest flex items-center gap-1.5 shadow-md transition-all active:scale-95"><Shield size={12} /> Issue Diploma ({l.eligibleDomains[0]?.name})</button>
+                                                    ) : null}
                                                 </div>
                                             </div>
                                         </div>
@@ -451,6 +516,20 @@ const BankDashboard = ({ contract, wallet, account, connect }) => {
                                     </div>
 
                                     <div className="p-12 bg-white">
+                                        <div className="mb-10">
+                                            <h4 className="text-[10px] font-black text-slate-300 uppercase tracking-[0.4em] mb-4 pl-4 border-l-4 border-slate-100">Domain Breakdown</h4>
+                                            <div className="flex flex-wrap gap-4 px-4">
+                                                {l.domains && l.domains.length > 0 ? l.domains.map((dom, didx) => (
+                                                    <div key={didx} className={`px-4 py-2 rounded-xl border ${dom.credits >= 18 ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-slate-50 border-slate-200 text-slate-600'}`}>
+                                                        <span className="text-[10px] font-black uppercase tracking-widest block opacity-70 mb-0.5">{dom.name}</span>
+                                                        <span className="text-lg font-black leading-none">{dom.credits} <span className="text-[9px] uppercase tracking-widest">ABCs</span></span>
+                                                    </div>
+                                                )) : (
+                                                    <span className="text-xs font-bold italic text-slate-300">No domain credits accrued</span>
+                                                )}
+                                            </div>
+                                        </div>
+
                                         <h4 className="text-[10px] font-black text-slate-300 uppercase tracking-[0.4em] mb-8 pl-4 border-l-4 border-slate-100">Institutional Audit Trace</h4>
                                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                             {(learnerBreakdowns[l.address] || []).length === 0 ? (

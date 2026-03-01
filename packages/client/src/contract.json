@@ -1,6 +1,6 @@
 {
   "name": "ABCSystem",
-  "address": "0xaf4996f745d8ad91788e3a364848c4dac0970348",
+  "address": "0xf5977D76D5E5FBE93a5D250d3C9D339EdB822A61",
   "abi": [
     {
       "type": "constructor",
@@ -1134,5 +1134,5 @@
   ],
   "network": "ganache",
   "chainId": 1337,
-  "deployedAt": "2026-02-24T10:19:35.151Z"
+  "deployedAt": "2026-03-01T11:04:02.613Z"
 }

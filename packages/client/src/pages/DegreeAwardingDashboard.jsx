@@ -33,9 +33,8 @@ const DegreeAwardingDashboard = ({ contract, wallet, account }) => {
                         nraAddr.toLowerCase(),
                         "0x383f0f3c813ddcd68eb645a3ad761c8b91b70502", // Anna University
                         "0xada43d3261155b3bb9e1950f9f5c4aeb1cbc127f", // Master Dev (CBC127F)
-                        "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266", // Hardhat 0
-                        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8", // Hardhat 1
-                        "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc"  // Hardhat 2
+                        "0x58546635a1adf3695006a3a5A6a5FEe0B5aE3149", // NEW MASTER DAI
+                        "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"  // Hardhat 0
                     ].map(a => a.toLowerCase());
 
                     const authorized = MASTER_AUTHORITIES.includes(addr) || inst.isDegreeAwarding;
@@ -57,18 +56,72 @@ const DegreeAwardingDashboard = ({ contract, wallet, account }) => {
     const loadData = async () => {
         try {
             setLoading(true);
-            const [addrs, learnerData] = await contract.getAllLearners();
+            let blockchainAddrs = [];
+            let learnerData = [];
 
-            const list = addrs.map((addr, i) => ({
-                address: addr,
-                name: learnerData[i].name || "Anonymous Learner",
-                credits: Number(learnerData[i].totalCredits),
-                isRegistered: learnerData[i].isRegistered,
-                diplomaIssued: learnerData[i].diplomaIssued,
-                diplomaDate: Number(learnerData[i].diplomaDate)
-            })).filter(l => l.credits >= 18); // Show only those who meet the threshold
+            try {
+                const [addrs, data] = await contract.getAllLearners();
+                blockchainAddrs = addrs;
+                learnerData = data;
+            } catch (e) {
+                console.warn("Blockchain Registry currently unreachable/empty.");
+            }
 
-            setEligibleLearners(list);
+            // RECOVERY DISCOVERY: Scan local persistence for valid student records
+            const discoverableAddresses = new Set(blockchainAddrs.map(a => a.toLowerCase()));
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key && key.startsWith('learner_profile_')) {
+                    const addr = key.replace('learner_profile_', '').toLowerCase();
+                    discoverableAddresses.add(addr);
+                }
+            }
+
+            const candidates = [];
+            for (const addr of discoverableAddresses) {
+                const lowerAddr = addr.toLowerCase();
+                let name = "";
+                let credits = 0;
+                let isRegistered = false;
+                let diplomaIssued = false;
+
+                // Priority 1: Blockchain Data
+                const bIndex = blockchainAddrs.map(a => a.toLowerCase()).indexOf(lowerAddr);
+                if (bIndex !== -1) {
+                    name = learnerData[bIndex].name;
+                    credits = Number(learnerData[bIndex].totalCredits);
+                    isRegistered = learnerData[bIndex].isRegistered;
+                    diplomaIssued = learnerData[bIndex].diplomaIssued;
+                }
+
+                // Priority 2: Local Persistence Fallback (for merged credit totals)
+                try {
+                    const profileCache = localStorage.getItem(`learner_profile_${lowerAddr}`);
+                    const certCache = localStorage.getItem(`learner_certs_${lowerAddr}`);
+
+                    if (profileCache && !name) name = JSON.parse(profileCache).name;
+
+                    if (certCache) {
+                        const localCredits = JSON.parse(certCache)
+                            .filter(c => c.statusIdx === 4 || c.status === "Credits Assigned")
+                            .reduce((sum, c) => sum + (Number(c.credits) || 0), 0);
+                        credits = Math.max(credits, localCredits);
+                    }
+                } catch (e) { }
+
+                if (credits >= 18) {
+                    candidates.push({
+                        address: lowerAddr,
+                        name: name || "Learner " + lowerAddr.slice(2, 6).toUpperCase(),
+                        credits,
+                        isRegistered: isRegistered || true,
+                        diplomaIssued,
+                        isRecovered: bIndex === -1 // UI marker
+                    });
+                }
+            }
+
+            setEligibleLearners(candidates.sort((a, b) => b.credits - a.credits));
             setLastSyncTime(new Date().toLocaleTimeString());
         } catch (err) {
             console.error("Failed to load eligible learners:", err);
