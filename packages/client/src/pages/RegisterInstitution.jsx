@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Building2, Mail, MapPin, Phone, Globe, Users, FileText, CheckCircle, AlertCircle } from 'lucide-react';
+import { Building2, Mail, MapPin, Phone, Globe, Users, FileText, CheckCircle, AlertCircle, LogOut } from 'lucide-react';
 
 const RegisterInstitution = ({ contract, wallet, account }) => {
     const [currentStep, setCurrentStep] = useState(1); // 1-5 steps
@@ -151,10 +151,11 @@ const RegisterInstitution = ({ contract, wallet, account }) => {
                         <p className="text-white font-mono text-sm break-all">{account}</p>
                     </div>
                     <button
-                        onClick={() => window.location.hash = '#/'}
-                        className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-lg transition-all"
+                        onClick={() => window.location.hash = '#/roles'}
+                        className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 rounded-xl transition-all flex items-center justify-center gap-3 uppercase text-[10px] tracking-widest"
                     >
-                        Go to Home
+                        <LogOut size={16} />
+                        EXIT TO PORTAL
                     </button>
                 </div>
             </div>
@@ -164,13 +165,19 @@ const RegisterInstitution = ({ contract, wallet, account }) => {
     return (
         <div className="w-full min-h-screen bg-slate-900">
             {/* Header */}
-            <div className="bg-white/5 border-b border-white/10 px-8 py-6">
-                <div className="max-w-7xl mx-auto">
-                    <div className="flex items-center gap-3 mb-2">
-                        <div className="w-8 h-8 rounded-full bg-gradient-to-br from-orange-500 to-red-600 flex items-center justify-center text-white font-bold text-sm">R</div>
-                        <h1 className="text-2xl font-bold text-white">ABC DApp</h1>
+            <div className="bg-white/5 border-b border-white/10 px-8 py-4">
+                <div className="max-w-7xl mx-auto flex justify-between items-center">
+                    <div className="flex items-center gap-3">
+                        <div className="w-8 h-8 rounded-full bg-gradient-to-br from-indigo-500 to-indigo-600 flex items-center justify-center text-white font-bold text-sm shadow-lg shadow-indigo-900/20">A</div>
+                        <div>
+                            <h1 className="text-xl font-bold text-white tracking-tight leading-none mb-1">ABC DApp</h1>
+                            <p className="text-slate-500 text-[9px] font-black uppercase tracking-widest">Register Your Institution</p>
+                        </div>
                     </div>
-                    <p className="text-slate-400 text-sm">Register Your Institution</p>
+                    <button onClick={() => window.location.hash = '#/roles'} className="p-2.5 bg-rose-500/10 text-rose-500 rounded-xl hover:bg-rose-500 hover:text-white transition-all border border-rose-500/10 flex items-center gap-2 font-bold text-[10px] tracking-widest uppercase">
+                        <LogOut size={16} />
+                        EXIT
+                    </button>
                 </div>
             </div>
 

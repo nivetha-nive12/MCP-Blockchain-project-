@@ -143,21 +143,24 @@ function App() {
       return (
         <>
           <LandingHero />
-          <div className="max-w-6xl mx-auto px-6 py-8">
-            <div className="bg-white rounded shadow p-4 inline-flex items-center gap-4">
-              <div className="text-sm text-gray-600">Contract Address:</div>
-              <div className="font-mono">{ContractArtifact.address || CONTRACT_ADDRESS || 'Not set'}</div>
-              <button
-                onClick={copyAddress}
-                disabled={!(ContractArtifact.address || CONTRACT_ADDRESS)}
-                className="ml-4 px-3 py-1 bg-blue-500 text-white rounded disabled:opacity-50"
-              >
-                {copied ? 'Copied' : 'Copy'}
-              </button>
+          <div className="bg-[#020617] px-6 pb-12">
+            <div className="max-w-6xl mx-auto">
+              <div className="inline-flex items-center gap-4 bg-white/5 border border-white/10 backdrop-blur-sm rounded-2xl px-6 py-4">
+                <span className="text-[9px] font-black text-slate-500 uppercase tracking-[0.3em]">Contract Address</span>
+                <span className="font-mono text-xs text-slate-300">{ContractArtifact.address || CONTRACT_ADDRESS || 'Not set'}</span>
+                <button
+                  onClick={copyAddress}
+                  disabled={!(ContractArtifact.address || CONTRACT_ADDRESS)}
+                  className="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-[9px] font-black uppercase tracking-widest rounded-xl disabled:opacity-30 transition-all"
+                >
+                  {copied ? '✓ Copied' : 'Copy'}
+                </button>
+              </div>
             </div>
           </div>
         </>
       )
+
     }
 
     // Pass contract and wallet to children. 
@@ -191,7 +194,7 @@ function App() {
   const isDashboard = dashboardRoutes.includes(route);
 
   return (
-    <div className="min-h-screen bg-gray-100">
+    <div className="min-h-screen bg-[#020617]">
       {!isDashboard && (
         <Header
           account={account}

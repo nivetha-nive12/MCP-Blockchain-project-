@@ -1,6 +1,6 @@
 {
   "name": "ABCSystem",
-  "address": "0xf5977D76D5E5FBE93a5D250d3C9D339EdB822A61",
+  "address": "0x5a5629F96a2321942dE2CcE0Abef8F99a57B2B5a",
   "abi": [
     {
       "type": "constructor",
@@ -1024,6 +1024,32 @@
     },
     {
       "type": "function",
+      "name": "removeCoordinator",
+      "constant": false,
+      "payable": false,
+      "inputs": [
+        {
+          "type": "address",
+          "name": "_coordinatorWallet"
+        }
+      ],
+      "outputs": []
+    },
+    {
+      "type": "function",
+      "name": "removeCourse",
+      "constant": false,
+      "payable": false,
+      "inputs": [
+        {
+          "type": "uint256",
+          "name": "_courseId"
+        }
+      ],
+      "outputs": []
+    },
+    {
+      "type": "function",
       "name": "reviewInstitution",
       "constant": false,
       "payable": false,
@@ -1134,5 +1160,5 @@
   ],
   "network": "ganache",
   "chainId": 1337,
-  "deployedAt": "2026-03-01T11:04:02.613Z"
+  "deployedAt": "2026-03-13T05:51:32.101Z"
 }

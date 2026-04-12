@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect } from 'react';
-import { Book, CheckCircle, Clock, Search, ArrowLeft, ExternalLink, Filter, Database, Award, CheckSquare, ShieldCheck, RefreshCw, AlertCircle, Trash2 } from 'lucide-react';
+import { Book, CheckCircle, Clock, Search, ArrowLeft, ExternalLink, Filter, Database, Award, CheckSquare, ShieldCheck, RefreshCw, AlertCircle, Trash2, LogOut } from 'lucide-react';
 import { ethers } from 'ethers';
 
 const HandlerDashboard = ({ contract, wallet, account }) => {
@@ -145,8 +145,11 @@ const HandlerDashboard = ({ contract, wallet, account }) => {
                     <ShieldCheck size={40} />
                 </div>
                 <h2 className="text-2xl font-black text-slate-900 mb-4 uppercase tracking-tight">Access Restricted</h2>
-                <p className="text-slate-500 mb-10 leading-relaxed font-medium">This identity is not registered as an authorized **Course Handler** for this institution.</p>
-                <button onClick={() => window.location.hash = '#/roles'} className="w-full bg-slate-900 hover:bg-black text-white py-5 rounded-2xl font-black transition-all shadow-xl uppercase tracking-widest text-xs">Switch Profile</button>
+                <p className="text-slate-500 mb-10 leading-relaxed font-medium">This identity is not registered as an authorized **Course Coordinator** for this institution.</p>
+                <button onClick={() => window.location.hash = '#/roles'} className="w-full bg-slate-900 hover:bg-black text-white py-4 rounded-xl font-black transition-all shadow-xl uppercase tracking-widest text-[10px] flex items-center justify-center gap-3">
+                    <LogOut size={16} />
+                    EXIT PORTAL
+                </button>
             </div>
         </div>
     );
@@ -184,8 +187,9 @@ const HandlerDashboard = ({ contract, wallet, account }) => {
                                 </span>
                             </div>
                         </div>
-                        <button onClick={() => window.location.hash = '#/roles'} className="p-2 bg-slate-50 text-slate-400 hover:text-slate-600 rounded-xl transition-all">
-                            <ArrowLeft size={20} />
+                        <button onClick={() => window.location.hash = '#/roles'} className="p-2.5 bg-rose-500/10 text-rose-500 rounded-xl hover:bg-rose-500 hover:text-white transition-all border border-rose-500/10 flex items-center gap-2 font-bold text-[10px] tracking-widest uppercase">
+                            <LogOut size={16} />
+                            EXIT
                         </button>
                     </div>
                 </div>
@@ -205,14 +209,24 @@ const HandlerDashboard = ({ contract, wallet, account }) => {
                 )}
 
                 {/* Stats */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-8 mb-10">
-                    <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm transition-all hover:shadow-md">
-                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Queue Size</p>
-                        <p className="text-3xl font-black text-slate-800">{certificates.length}</p>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+                    <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm transition-all hover:shadow-md flex items-center gap-4">
+                        <div className="w-10 h-10 bg-blue-50 text-blue-600 rounded-lg flex items-center justify-center border border-blue-100">
+                            <Clock size={16} />
+                        </div>
+                        <div>
+                            <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest mb-0.5">Queue Size</p>
+                            <p className="text-xl font-black text-slate-800 leading-none">{certificates.length}</p>
+                        </div>
                     </div>
-                    <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm transition-all hover:shadow-md">
-                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Catalog Courses</p>
-                        <p className="text-3xl font-black text-slate-800">{courses.length}</p>
+                    <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm transition-all hover:shadow-md flex items-center gap-4">
+                        <div className="w-10 h-10 bg-indigo-50 text-indigo-600 rounded-lg flex items-center justify-center border border-indigo-100">
+                            <Book size={16} />
+                        </div>
+                        <div>
+                            <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest mb-0.5">Catalog</p>
+                            <p className="text-xl font-black text-slate-800 leading-none">{courses.length}</p>
+                        </div>
                     </div>
                 </div>
 

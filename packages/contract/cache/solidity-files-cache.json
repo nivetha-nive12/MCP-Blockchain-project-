@@ -39,8 +39,8 @@
       ]
     },
     "C:\\Users\\nivet\\MCP_PRO\\MCP-Blockchain-project-\\packages\\contract\\contracts\\ABCSystem.sol": {
-      "lastModificationDate": 1772252870765,
-      "contentHash": "1d412d7546db3bdc44cf1931829c76eb",
+      "lastModificationDate": 1772373498086,
+      "contentHash": "1efa95bd12f657b05ba3452cf1cd5ce9",
       "sourceName": "contracts/ABCSystem.sol",
       "solcConfig": {
         "version": "0.8.28",

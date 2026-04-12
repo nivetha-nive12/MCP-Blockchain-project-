@@ -218,6 +218,12 @@ contract ABCSystem {
         institutionCoordinators[msg.sender].push(_coordinatorWallet);
     }
 
+    function removeCoordinator(address _coordinatorWallet) external onlyInstitution {
+        require(coordinators[_coordinatorWallet].institutionWallet == msg.sender, "Not authorized for this coordinator");
+        coordinators[_coordinatorWallet].isActive = false;
+        // Optional: Remove from the array if needed for cleaner views
+    }
+
     function addCourse(string memory _name, uint256 _credits) external onlyInstitution {
         courses[nextCourseId] = Course(nextCourseId, _name, _credits, msg.sender, true);
         institutions[msg.sender].courseCount++;
@@ -225,7 +231,10 @@ contract ABCSystem {
         nextCourseId++;
     }
 
-    // --- Learner Functions ---
+    function removeCourse(uint256 _courseId) external onlyInstitution {
+        require(courses[_courseId].institutionWallet == msg.sender, "Not authorized for this course");
+        courses[_courseId].isActive = false;
+    }
     function registerLearner(string memory _name) external {
         require(institutions[msg.sender].status != InstStatus.Approved, "Approved institutions cannot act as learners");
         if (!learners[msg.sender].isRegistered) {

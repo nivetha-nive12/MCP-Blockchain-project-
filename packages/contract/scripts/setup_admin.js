@@ -1,8 +1,9 @@
 const hre = require("hardhat");
 
 async function main() {
-    // Get the current deployed contract address from the contract.json or environment
-    const contractAddress = "0xaf4996f745d8ad91788e3a364848c4dac0970348"; // Current active contract
+    // Get the current deployed contract address from the shared contract.json
+    const ContractArtifact = require("../../client/src/contract.json");
+    const contractAddress = ContractArtifact.address;
     const userWallet = "0xada43d3261155b3bb9e1950f9f5c4aeb1cbc127f";
 
     console.log("Connecting to ABCSystem contract at:", contractAddress);

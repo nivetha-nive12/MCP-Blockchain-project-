@@ -5,28 +5,35 @@ import {
     ArrowLeft, BarChart3, Fingerprint, Database, Eye, X,
     TrendingUp, Shield, MapPin, Calendar, CheckCircle, ExternalLink,
     PieChart, Activity, Globe, Zap, FileText, UserCircle, ShieldAlert,
-    Building2, BookOpen, GraduationCap
+    Building2, BookOpen, GraduationCap, Medal, Star, LogOut
 } from 'lucide-react';
 import { ethers } from 'ethers';
+
+// ── Smart Branch Classifier ──────────────────────────────────────────────────
+const CIVIL_KEYWORDS = ['fluid mechanics', 'highway', 'coastal', 'water supply', 'water resource', 'structural analysis', 'foundation engineering', 'geotechnical', 'soil mechanics', 'transportation engineering', 'environmental engineering', 'construction', 'urban planning', 'surveying', 'earthquake', 'reinforced concrete', 'bridge', 'road', 'hydraulics', 'sanitation', 'irrigation', 'dam'];
+const CS_KEYWORDS = ['data science', 'artificial intelligence', 'machine learning', 'deep learning', 'operating system', 'theory of computation', 'toc', 'computer network', 'database', 'software engineering', 'web development', 'programming', 'algorithm', 'data structure', 'computer architecture', 'compiler', 'cybersecurity', 'cloud computing', 'blockchain', 'networking', 'python', 'java', 'c++', 'javascript', 'object oriented', 'computer graphics'];
+const DOMAIN_NAMES = ['general', 'engineering', 'commerce', 'science', 'arts', 'management', ''];
+
+const inferBranchFromCourse = (courseName, storedDomain, storedBranch) => {
+    const sb = (storedBranch || '').trim();
+    if (sb && !DOMAIN_NAMES.includes(sb.toLowerCase())) return { domain: storedDomain || 'Engineering', branch: sb };
+    const lower = (courseName || '').toLowerCase();
+    if (CIVIL_KEYWORDS.some(kw => lower.includes(kw))) return { domain: 'Engineering', branch: 'Civil' };
+    if (CS_KEYWORDS.some(kw => lower.includes(kw))) return { domain: 'Engineering', branch: 'Computer Science' };
+    const enggWords = ['engineering', 'mechanics', 'design', 'systems', 'analysis', 'materials', 'heat', 'thermo', 'statics', 'dynamics'];
+    if (enggWords.some(kw => lower.includes(kw))) return { domain: 'Engineering', branch: 'Civil' };
+    return { domain: storedDomain || 'Engineering', branch: 'General' };
+};
 
 const BankDashboard = ({ contract, wallet, account, connect }) => {
     const [learners, setLearners] = useState([]);
     const [loading, setLoading] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
-    const [userRole, setUserRole] = useState(null); // 'admin', 'institution', 'learner', or 'unauthorized'
-    const [myData, setMyData] = useState(null);
-    const [stats, setStats] = useState({
-        totalLearners: 0,
-        totalCreditsInSystem: 0,
-        eligibleForDiploma: 0,
-        diplomasIssued: 0
-    });
-    const [lastSyncTime, setLastSyncTime] = useState(new Date().toLocaleTimeString());
-    const [learnerBreakdowns, setLearnerBreakdowns] = useState({}); // { address: courses[] }
+    const [userRole, setUserRole] = useState(null);
+    const [stats, setStats] = useState({ totalLearners: 0, totalCredits: 0, distinctUniversities: 0, systemHistory: 0 });
     const [mounting, setMounting] = useState(true);
 
     useEffect(() => {
-        // Safe-sync mounting state with App connection to prevent rapid UI flickering
         const timer = setTimeout(() => setMounting(false), 800);
         return () => clearTimeout(timer);
     }, [account]);
@@ -35,21 +42,20 @@ const BankDashboard = ({ contract, wallet, account, connect }) => {
         if (contract && wallet && account) {
             verifyAccess();
 
-            // LIVE BLOCKCHAIN LISTENERS: Auto-update when system state changes
-            const handleUpdate = () => {
-                console.log("Blockchain event detected. Refreshing registry...");
-                loadAllDataForAuthority();
-            };
+            // LIVE UPDATES: Refresh registry when new credits are assigned on-chain or locally
+            const update = () => loadAllData();
 
-            // Listen for any event that might change learner data
-            contract.on("LearnerRegistered", handleUpdate);
-            contract.on("CertificateUploaded", handleUpdate);
-            contract.on("CreditAssigned", handleUpdate);
+            // Listen for NEW credits being assigned
+            contract.on("CreditAssigned", update);
+            contract.on("CertificateVerified", update);
+
+            // Listen for local changes (from coordinator approvals in other tabs)
+            window.addEventListener('storage', update);
 
             return () => {
-                contract.off("LearnerRegistered", handleUpdate);
-                contract.off("CertificateUploaded", handleUpdate);
-                contract.off("CreditAssigned", handleUpdate);
+                contract.off("CreditAssigned", update);
+                contract.off("CertificateVerified", update);
+                window.removeEventListener('storage', update);
             };
         } else if (!mounting) {
             setUserRole(null);
@@ -58,514 +64,449 @@ const BankDashboard = ({ contract, wallet, account, connect }) => {
     }, [contract, wallet, account, mounting]);
 
     const verifyAccess = async () => {
+        const addr = (account || "").toLowerCase();
+
+        // ── 0. IDENTITY OVERRIDE (EXEMPT LEARNER) ────────────────────────
+        // This specific learner is exempt from all administrative restrictions (per user request)
+        const EXEMPT_LEARNER = "0x0DFa1AD417Db48EF5C3846459E93f1898238215D".toLowerCase();
+        if (addr === EXEMPT_LEARNER) {
+            setUserRole('learner');
+            await loadAllData('learner');
+            return;
+        }
+
+        // ── 1. EXPLICIT GOVERNANCE RESTRICTION (USER REQUESTED) ──────────
+        // Identities that are strictly forbidden from the ABC Portfolio Registry
+        const FORBIDDEN = [
+            "0x383F0F3c813dDcd68eb645a3Ad761C8B91B70502", // Anna University
+            "0xada43d3261155b3bb9e1950f9f5c4aeb1cbc127f", // NRA (Master Demo Portal)
+            "0x8cA24e2AD06e098292E1446553E4F2882d18289c", // Explicitly Restricted Account 1
+            "0x4Ae4Ba20FA932D194aeD20caBC18dc08A12b850b", // Explicitly Restricted Account 2
+            "0xBA9494C1C095C0546FD6866C86Eeab9378EcE6b1"  // Explicitly Restricted Account 3
+        ].map(a => a.toLowerCase());
+
         try {
-            setLoading(true);
-            const addr = account.toLowerCase();
-
-            // Fetch state for checks
-            let nraAddr = "";
-            let inst = { name: "" };
-            let learner = { isRegistered: false };
-
-            try {
-                nraAddr = (await contract.nraAdmin()).toLowerCase();
-                inst = await contract.institutions(account);
-                learner = await contract.learners(account);
-            } catch (e) {
-                console.warn("Blockchain sync lagging. Proceeding with Local Persistence verification...");
-            }
-
-            // MASTER DAI LIST: Authorized authorities allowed to see the Registry
-            const MASTER_DAI_LIST = [
-                "0x58546635a1adf3695006a3a5a6a5fee0b5ae3149"  // New Degree Awarding Wallet
-            ].map(a => a.toLowerCase());
-
-            // 1. DAI AUTHORITY IMMUTABLE ACCESS: Always allow entry for master audit wallets
-            if (MASTER_DAI_LIST.includes(addr)) {
-                console.log("DAI Authority Verified via Immutable Registry. Opening Audit Terminal...");
-                setUserRole('institution');
-                await loadAllDataForAuthority();
+            // Check contract for the current NRA Administrator Node
+            const chainNra = await contract.nraAdmin();
+            if (addr === chainNra.toLowerCase()) {
+                console.warn("⛔ NRA Administrator restricted from ABC Registry View.");
+                setUserRole('unauthorized');
                 return;
             }
+        } catch (e) { }
 
-            // 2. HARD BLOCKADE: Deny access to everyone else (Learners, generic institutions, NRA Admin, etc.)
-            console.log("Authority Node Blocked/Restricted.");
+        if (FORBIDDEN.includes(addr)) {
+            console.warn("⛔ ACCESS DENIED: High-Level Role Restricted (Anna University / NRA Master Demo).");
             setUserRole('unauthorized');
+            return;
+        }
 
-        } catch (err) {
-            console.error("Critical Security Sync failed:", err);
+        // ── 2. COORDINATOR ACCESS BLOCK (Civil / Computer CS / etc) ───────
+        try {
+            const coord = await contract.coordinators(addr);
+            if (coord.isActive) {
+                // Deny all specific branch coordinators (Computer Science, Civil, general, etc)
+                console.warn(`⛔ ACCESS DENIED: ${coord.assignedBranch || 'Course'} Coordinator Restricted.`);
+                setUserRole('unauthorized');
+                return;
+            }
+        } catch (e) { }
+
+        // ── 3. AUTHORITY HANDSHAKE (Only Master Portfolio Admin) ──────────
+        // Only the specific Master Degree Awarding Institution / Bank is permitted
+        const MASTER_PORTFOLIO_ADMIN = "0x58546635a1adf3695006a3a5a6a5fee0b5ae3149".toLowerCase();
+
+        if (addr === MASTER_PORTFOLIO_ADMIN) {
+            setUserRole('authority');
+            await loadAllData('authority');
+            return;
+        }
+
+        // ── 4. LEARNER HANDSHAKE (Personal Credit Passbook) ───────────────
+        let isLearner = false;
+        try {
+            const learner = await contract.learners(addr);
+            if (learner.isRegistered) isLearner = true;
+        } catch (e) { }
+
+        // Local Sync Persistence (NEP 2020 Compliance)
+        if (!isLearner) {
+            const profile = localStorage.getItem(`learner_profile_${addr}`);
+            const certs = localStorage.getItem(`learner_certs_${addr}`);
+            const regFlag = localStorage.getItem(`learner_permanently_registered_${addr}`);
+            if (profile || certs || regFlag) isLearner = true;
+        }
+
+        // ── 5. FINAL SECURITY BOUNDARY ────────────────────────────────────
+        if (isLearner) {
+            setUserRole('learner');
+            await loadAllData('learner');
+        } else {
+            console.warn("⛔ SECURE ACCESS VIOLATION: Role Mismatch for Private Registry.");
             setUserRole('unauthorized');
-        } finally {
-            setLoading(false);
         }
     };
 
-    const loadAllDataForAuthority = async () => {
+    const loadAllData = async (activeRole) => {
+        const role = activeRole || userRole;
         try {
             setLoading(true);
-            let blockchainAddrs = [];
-
-            // 1. Discovery: Check Blockchain first
-            try {
-                const [addrs] = await contract.getAllLearners();
-                blockchainAddrs = addrs || [];
-            } catch (e) { console.warn("Registry scan using Local Persistence fallback."); }
-
-            // 2. Discovery: Blockchain + Global Audit Registry + Local Profiles
-            const discoverable = new Set(blockchainAddrs.map(a => a.toLowerCase()));
-
-            // Aggressive Recovery: Scan Global Ledger for historical approvals
-            try {
-                const globalLedger = JSON.parse(localStorage.getItem('global_certificates_registry') || '[]');
-                globalLedger.forEach(item => {
-                    if (item.learnerWallet) discoverable.add(item.learnerWallet.toLowerCase());
-                });
-            } catch (e) { }
-
-            // Aggressive Recovery: Scan all local storage for valid student profiles
+            const [addrs] = await contract.getAllLearners();
+            let discoverable = new Set((addrs || []).map(a => a.toLowerCase()));
+            const globalLeg = JSON.parse(localStorage.getItem('global_certificates_registry') || '[]');
+            globalLeg.forEach(c => { if (c.learnerWallet) discoverable.add(c.learnerWallet.toLowerCase()); });
             for (let i = 0; i < localStorage.length; i++) {
-                const key = localStorage.key(i);
-                if (key && key.startsWith('learner_profile_')) {
-                    const addr = key.replace('learner_profile_', '').toLowerCase();
-                    if (addr.startsWith('0x')) discoverable.add(addr);
-                }
+                const k = localStorage.key(i);
+                if (k && k.startsWith('learner_profile_')) discoverable.add(k.replace('learner_profile_', '').toLowerCase());
             }
 
-            const discoveryList = Array.from(discoverable);
-            const breakdowns = {};
-            const formattedLearners = [];
+            // FILTER: If not an authority, only discover YOURSELF
+            if (role === 'learner') {
+                const myAddr = account.toLowerCase();
+                discoverable = new Set(Array.from(discoverable).filter(a => a === myAddr));
+            }
 
-            // 3. Deep Retrieval: Merge "Other Dashboard" (Local) with Chain
-            const masterGlobalLedger = JSON.parse(localStorage.getItem('global_certificates_registry') || '[]');
+            const formatted = [];
+            const unis = new Set();
+            let totalSysCredits = 0;
 
-            for (const addr of discoveryList) {
-                const lowerAddr = addr.toLowerCase();
+            for (const addr of Array.from(discoverable)) {
+                if (!addr.startsWith('0x')) continue;
+                const lower = addr.toLowerCase();
                 let chainCerts = [];
                 let chainData = null;
-
                 try {
                     chainCerts = await contract.getLearnerCertificates(addr);
                     chainData = await contract.learners(addr);
                 } catch (e) { }
 
-                let localCerts = [];
-                let localName = "";
-                try {
-                    const profileCache = localStorage.getItem(`learner_profile_${lowerAddr}`);
-                    if (profileCache) localName = JSON.parse(profileCache).name;
-
-                    const cachedCerts = localStorage.getItem(`learner_certs_${lowerAddr}`);
-                    if (cachedCerts) {
-                        localCerts = JSON.parse(cachedCerts)
-                            .filter(c => (c.statusIdx === 4 || c.status === "Credits Assigned" || c.status === "Verified" || c.status === "Credited") && Number(c.credits) > 0)
-                            .map(c => ({
-                                id: c.id,
-                                course: c.course || c.courseName,
-                                institution: c.institution || c.institutionName,
-                                credits: Number(c.credits),
-                                status: 3,
-                                domain: c.domain || "General"
-                            }));
-                    }
-                } catch (e) { }
-
-                // Merge: Authority Status 3 = "Approved"
-                const mergedCerts = [...chainCerts.map(c => ({
-                    id: Number(c.id),
-                    course: c.courseName,
-                    institution: c.institutionName,
-                    credits: Number(c.creditsAssigned),
-                    status: Number(c.status),
-                    domain: c.domain || "General"
-                }))];
-
-                const chainIds = new Set(mergedCerts.map(c => c.id));
-                localCerts.forEach(lc => {
-                    if (!chainIds.has(lc.id)) mergedCerts.push(lc);
+                const certMap = new Map();
+                // Add chain certs (Verified/Credited Only)
+                chainCerts.filter(c => Number(c.status) === 3).forEach(c => {
+                    const { domain, branch } = inferBranchFromCourse(c.courseName, c.domain, c.branch);
+                    unis.add(c.institutionName);
+                    certMap.set((c.ipfs || c.ipfsHash || c.courseName).toLowerCase(), {
+                        id: c.ipfs || c.ipfsHash || c.courseName,
+                        course: c.courseName,
+                        institution: c.institutionName,
+                        credits: Number(c.creditsAssigned),
+                        domain,
+                        branch
+                    });
                 });
 
-                const finalApproved = mergedCerts.filter(c => c.status === 3 && c.credits > 0);
-                breakdowns[lowerAddr] = finalApproved;
-                const totalCredits = finalApproved.reduce((sum, c) => sum + (c.credits || 0), 0);
+                // Add local certs (Approved/Verified fallback)
+                const local = JSON.parse(localStorage.getItem(`learner_certs_${lower}`) || '[]');
+                local.filter(c => c.statusIdx >= 3 || (c.status && c.status.toLowerCase() === 'credited')).forEach(c => {
+                    const { domain, branch } = inferBranchFromCourse(c.course, c.domain, c.branch);
+                    const instName = c.institution || c.institutionName;
+                    if (instName) unis.add(instName);
 
-                // --- Domain Logic ---
-                const domainCounts = {};
-                for (const cert of finalApproved) {
-                    const d = cert.domain || "General";
-                    if (!domainCounts[d]) domainCounts[d] = 0;
-                    domainCounts[d] += cert.credits;
-                }
-                const domainBreakdownArray = Object.entries(domainCounts)
-                    .map(([name, credits]) => ({ name, credits }))
-                    .sort((a, b) => b.credits - a.credits);
+                    const k = (c.ipfs || c.ipfsHash || c.course).toLowerCase();
+                    if (!certMap.has(k)) {
+                        certMap.set(k, {
+                            id: k,
+                            course: c.course,
+                            institution: instName || "Registered Institution",
+                            credits: Number(c.credits),
+                            domain,
+                            branch
+                        });
+                    }
+                });
 
-                const eligibleDomains = domainBreakdownArray.filter(d => d.credits >= 18);
-                const isEligible = eligibleDomains.length > 0;
-                // --------------------
+                // --- Structural Breakdown (Domain -> Branch -> Course) ---
+                const domainTree = {};
+                const branchCredits = {};
+                const domainCredits = {};
 
-                if (totalCredits > 0 || (chainData?.isRegistered)) {
-                    formattedLearners.push({
-                        address: lowerAddr,
-                        abcId: generateAbcId(lowerAddr),
-                        name: chainData?.name || localName || "Learner " + lowerAddr.slice(2, 6).toUpperCase(),
-                        credits: totalCredits,
-                        domains: domainBreakdownArray,
-                        eligibleDomains: eligibleDomains,
-                        isEligible: isEligible,
-                        isRegistered: true,
-                        isRecovered: !chainData?.isRegistered,
-                        diplomaIssued: chainData ? chainData.diplomaIssued : false,
-                        diplomaDate: chainData && chainData.diplomaDate && Number(chainData.diplomaDate) > 0 ? new Date(Number(chainData.diplomaDate) * 1000).toLocaleDateString() : null
+                certMap.forEach(cert => {
+                    if (cert.branch === 'General') return;
+
+                    // Domain Breakdown
+                    if (!domainTree[cert.domain]) domainTree[cert.domain] = {};
+                    domainCredits[cert.domain] = (domainCredits[cert.domain] || 0) + cert.credits;
+
+                    // Branch Breakdown
+                    if (!domainTree[cert.domain][cert.branch]) domainTree[cert.domain][cert.branch] = [];
+                    domainTree[cert.domain][cert.branch].push(cert);
+                    branchCredits[cert.branch] = (branchCredits[cert.branch] || 0) + cert.credits;
+                });
+
+                const total = Object.values(branchCredits).reduce((a, b) => a + b, 0);
+                totalSysCredits += total;
+
+                if (total > 0 || (chainData && chainData.isRegistered)) {
+                    formatted.push({
+                        address: lower,
+                        abcId: generateAbcId(lower),
+                        name: chainData?.name || JSON.parse(localStorage.getItem(`learner_profile_${lower}`) || '{}').name || 'Learner ' + lower.slice(2, 6).toUpperCase(),
+                        totalCredits: total,
+                        branchCredits,
+                        domainCredits,
+                        domainTree, // Full course list + universities
+                        diplomaIssued: chainData?.diplomaIssued || false,
                     });
                 }
             }
 
-            // Sort by Credits DESC
-            formattedLearners.sort((a, b) => b.credits - a.credits);
-
-            setLearners(formattedLearners);
-            setLearnerBreakdowns(breakdowns);
-
-            const sysTotal = formattedLearners.reduce((acc, curr) => acc + curr.credits, 0);
+            formatted.sort((a, b) => b.totalCredits - a.totalCredits);
+            setLearners(formatted);
             setStats({
-                totalLearners: formattedLearners.length,
-                totalCreditsInSystem: sysTotal,
-                eligibleForDiploma: formattedLearners.filter(l => l.isEligible && !l.diplomaIssued).length,
-                diplomasIssued: formattedLearners.filter(l => l.diplomaIssued).length
+                totalLearners: formatted.length,
+                totalCredits: totalSysCredits,
+                distinctUniversities: unis.size,
+                systemHistory: globalLeg.length
             });
-            setLastSyncTime(new Date().toLocaleTimeString());
-
-        } catch (err) {
-            console.error("Master Sync failed:", err);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const fetchLearnerCredits = async (addr) => {
-        try {
-            setLoading(true);
-            const lowerAddr = addr.toLowerCase();
-            const certs = await contract.getLearnerCertificates(addr);
-            const chainApproved = certs
-                .filter(c => Number(c.status) === 3 && Number(c.creditsAssigned) > 0)
-                .map(c => ({
-                    id: Number(c.id),
-                    course: c.courseName,
-                    institution: c.institutionName,
-                    credits: Number(c.creditsAssigned)
-                }));
-
-            let localApproved = [];
-            try {
-                const cached = localStorage.getItem(`learner_certs_${lowerAddr}`);
-                if (cached) {
-                    localApproved = JSON.parse(cached)
-                        .filter(c => (c.statusIdx === 4 || c.status === "Credits Assigned" || c.status === "Verified" || c.status === "Credited") && Number(c.credits) > 0)
-                        .map(c => ({
-                            id: c.id,
-                            course: c.course,
-                            institution: c.institution,
-                            credits: Number(c.credits)
-                        }));
-                }
-            } catch (e) { }
-
-            const merged = [...chainApproved];
-            const chainIds = new Set(merged.map(c => c.id));
-            localApproved.forEach(la => {
-                if (!chainIds.has(la.id)) merged.push(la);
-            });
-
-            // Calculate exact sum
-            const totalCredits = merged.reduce((sum, c) => sum + (c.credits || 0), 0);
-
-            setLearnerBreakdowns(prev => ({ ...prev, [lowerAddr]: merged }));
-            setMyData(prev => prev ? { ...prev, credits: totalCredits } : prev);
-        } catch (err) {
-            console.error("Detail fetch failed:", err);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const handleIssueDiploma = async (learnerAddress) => {
-        if (!confirm("Are you sure you want to officially issue a diploma for this learner? This action is permanent and will be minted on the blockchain.")) return;
-        try {
-            setLoading(true);
-            const tx = await contract.issueDiploma(learnerAddress);
-            await tx.wait();
-            alert("Diploma Officially Issued & Minted!");
-            await loadAllDataForAuthority(); // Refresh Master View
-        } catch (err) {
-            console.error("Diploma issuance failed:", err);
-            alert("Failed to issue diploma: " + (err.reason || err.message));
-        } finally {
-            setLoading(false);
-        }
+        } catch (e) { console.error(e); } finally { setLoading(false); }
     };
 
     const generateAbcId = (addr) => {
         if (!addr) return "0000 0000 0000";
-        let hash = 0;
-        for (let i = 0; i < addr.length; i++) {
-            hash = ((hash << 5) - hash) + addr.charCodeAt(i);
-            hash |= 0;
-        }
-        const absHash = Math.abs(hash).toString();
+        let hash = 0; for (let i = 0; i < addr.length; i++) { hash = ((hash << 5) - hash) + addr.charCodeAt(i); hash |= 0; }
+        const abs = Math.abs(hash).toString();
         const base = addr.replace('0x', '').slice(0, 10);
-        const numericBase = parseInt(base, 16).toString();
-        const combined = (numericBase + absHash).slice(0, 12).padStart(12, '0');
+        const combined = (parseInt(base, 16).toString() + abs).slice(0, 12).padStart(12, '0');
         return combined.replace(/(\d{4})(\d{4})(\d{4})/, '$1 $2 $3');
     };
 
-    const filteredLearners = learners.filter(l =>
-        (l.name || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (l.abcId || "").replace(/\s/g, '').includes(searchTerm.replace(/\s/g, ''))
+    if (mounting || (loading && !userRole)) return (
+        <div className="min-h-screen bg-[#020617] flex flex-col items-center justify-center font-sans">
+            <div className="relative w-16 h-16 mb-8">
+                <div className="absolute inset-0 border-2 border-emerald-500/20 rounded-full"></div>
+                <div className="absolute inset-0 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin"></div>
+                <Landmark size={24} className="absolute inset-0 m-auto text-emerald-500" />
+            </div>
+            <p className="text-[10px] font-bold uppercase text-slate-500 tracking-[0.3em] animate-pulse">Establishing Secure Handshake</p>
+        </div>
     );
-
-    if (mounting || (loading && !userRole)) {
-        return (
-            <div className="min-h-screen bg-slate-50 flex items-center justify-center">
-                <div className="flex flex-col items-center gap-4">
-                    <div className="w-12 h-12 border-4 border-indigo-600/30 border-t-indigo-600 rounded-full animate-spin"></div>
-                    <p className="text-slate-500 font-bold animate-pulse text-sm uppercase tracking-widest">Verifying Authority Node...</p>
-                </div>
-            </div>
-        );
-    }
-
-    if (!account || !contract) {
-        return (
-            <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-                <div className="max-w-md w-full bg-white rounded-[3rem] p-12 text-center shadow-2xl border border-slate-100">
-                    <Landmark size={48} className="text-indigo-600 mx-auto mb-6" />
-                    <h2 className="text-2xl font-black text-slate-900 mb-4 uppercase">ABC Secure Node</h2>
-                    <p className="text-slate-500 mb-10 text-sm italic">Ministry of Education • Academic Bank of Credits</p>
-                    <button
-                        onClick={connect}
-                        className="w-full bg-indigo-600 text-white font-black py-4 rounded-2xl shadow-lg hover:bg-indigo-700 transition-all flex items-center justify-center gap-2"
-                    >
-                        <RefreshCw size={18} /> Initiate Connection
-                    </button>
-                    <button onClick={() => window.location.hash = '#/roles'} className="w-full mt-4 text-slate-400 font-bold text-xs uppercase pt-4 border-t border-slate-50">Return to Hub</button>
-                </div>
-            </div>
-        );
-    }
 
     if (userRole === 'unauthorized') {
         return (
-            <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6 text-center">
-                <div className="bg-white p-16 rounded-[4rem] shadow-2xl border border-rose-100 max-w-lg">
-                    <ShieldAlert size={64} className="text-rose-500 mx-auto mb-8" />
-                    <h2 className="text-3xl font-black text-slate-900 mb-4 uppercase">Authority Restricted</h2>
-                    <p className="text-slate-500 mb-10 font-semibold italic text-lg">"Your identity is not recognized as a Registered Learner or a Degree Awarding Authority."</p>
-                    <button onClick={() => window.location.hash = '#/roles'} className="w-full py-5 bg-slate-900 text-white font-black rounded-2xl uppercase text-[10px] tracking-widest">Back to Roles</button>
+            <div className="min-h-screen bg-[#020617] flex items-center justify-center p-6 font-sans">
+                <div className="bg-[#0F172A] p-12 rounded-[2.5rem] border border-white/5 max-w-md w-full text-center relative z-10 shadow-2xl">
+                    <div className="w-16 h-16 bg-rose-500/10 rounded-2xl flex items-center justify-center mx-auto mb-8 border border-rose-500/20 shadow-lg">
+                        <ShieldAlert size={32} className="text-rose-500" />
+                    </div>
+                    <h2 className="text-2xl font-bold text-white mb-4 uppercase tracking-tight">Access Restricted</h2>
+                    <p className="text-slate-400 mb-10 text-sm px-6 leading-relaxed opacity-80 italic">
+                        This registry node is reserved for authorized administrative entities and verified learners.
+                    </p>
+                    <button
+                        onClick={() => window.location.hash = '#/roles'}
+                        className="w-full py-5 bg-white text-[#020617] font-bold rounded-2xl uppercase text-[10px] tracking-[0.2em] hover:bg-slate-200 transition-all duration-300 active:scale-95 flex items-center justify-center gap-3"
+                    >
+                        <LogOut size={16} />
+                        EXIT PORTAL
+                    </button>
                 </div>
             </div>
         );
     }
 
-    if (!userRole) return null;
-
     return (
-        <div className="min-h-screen bg-[#F8FAFC] text-slate-900 font-sans selection:bg-indigo-100 pb-20">
-            {/* Header */}
-            <nav className="bg-white border-b border-slate-200 sticky top-0 z-50 px-10 h-24 flex items-center justify-between">
-                <div className="flex items-center gap-5">
-                    <div className="w-14 h-14 bg-indigo-600 rounded-3xl flex items-center justify-center shadow-xl shadow-indigo-100 text-white">
-                        <Landmark size={28} />
+        <div className="min-h-screen bg-[#020617] text-slate-200 pb-20 font-sans selection:bg-emerald-500/30">
+            {/* ── Professional Navigation ────────────────────────────────────────────────── */}
+            <nav className="bg-[#0F172A]/90 backdrop-blur-xl border-b border-white/5 sticky top-0 z-50 px-12 h-20 flex items-center justify-between shadow-2xl">
+                <div className="flex items-center gap-5 group">
+                    <div className="w-10 h-10 bg-emerald-600/20 text-emerald-400 rounded-xl flex items-center justify-center shadow-lg border border-emerald-500/20 group-hover:scale-105 transition-all duration-500">
+                        <Landmark size={20} />
                     </div>
                     <div>
-                        <h1 className="text-2xl font-black text-slate-900 tracking-tighter uppercase leading-none mb-1">Academic Bank of Credits</h1>
-                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2 italic">
-                            Protocol Access: {userRole ? userRole.toUpperCase() : "AUTHENTICATING..."}
+                        <h1 className="text-xl font-bold text-white tracking-tight leading-none mb-1">
+                            {userRole === 'authority' ? "Credit Registry" : "ABC Passbook"}
+                        </h1>
+                        <p className="text-[8px] font-black text-emerald-500/60 uppercase tracking-[0.2em] italic">
+                            Academic Bank of Credits
                         </p>
                     </div>
                 </div>
-                <div className="flex items-center gap-4">
-                    <div className="hidden md:flex flex-col items-end mr-2">
-                        <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest italic">Data Integrity</span>
-                        <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 rounded-md border border-emerald-100 uppercase">Persistence Active</span>
+
+                <div className="flex gap-6 items-center">
+                    <div className="relative w-72 group/search">
+                        <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 group-focus-within/search:text-emerald-400 transition-colors" size={14} />
+                        <input
+                            type="text"
+                            placeholder="Lookup Identity..."
+                            className="w-full pl-10 pr-6 py-2.5 bg-[#1E293B]/50 border border-white/5 rounded-xl text-xs font-bold text-white focus:border-emerald-500/40 outline-none transition-all placeholder:text-slate-600"
+                            value={searchTerm}
+                            onChange={e => setSearchTerm(e.target.value)}
+                        />
                     </div>
-                    <button onClick={loadAllDataForAuthority} className="p-3 bg-indigo-50 text-indigo-600 rounded-2xl hover:bg-indigo-100 transition-all border border-indigo-100 flex items-center gap-2" title="Restore Data from Persistence Layer">
-                        <Database size={20} className={loading ? "animate-spin" : ""} />
-                        <span className="text-xs font-black uppercase tracking-tight pr-2">Restore Data</span>
-                    </button>
-                    <button onClick={() => window.location.hash = '#/roles'} className="p-3 bg-slate-100 text-slate-500 hover:text-indigo-600 rounded-2xl transition-all border border-slate-100">
-                        <ArrowLeft size={20} />
-                    </button>
+
+                    <div className="flex items-center gap-3">
+                        <button onClick={() => loadAllData()} className="p-2.5 bg-emerald-500/10 text-emerald-500 rounded-xl hover:bg-emerald-500 hover:text-white transition-all border border-emerald-500/10 group">
+                            <Database size={16} className={loading ? "animate-spin" : "group-hover:rotate-12 transition-transform"} />
+                        </button>
+                        <button onClick={() => window.location.hash = '#/roles'} className="p-2.5 bg-rose-500/10 text-rose-500 rounded-xl hover:bg-rose-500 hover:text-white transition-all border border-rose-500/10 flex items-center gap-2 font-bold text-[10px] tracking-widest uppercase">
+                            <LogOut size={16} />
+                            EXIT
+                        </button>
+                    </div>
                 </div>
             </nav>
 
-            <main className="max-w-7xl mx-auto px-10 py-12">
-                {/* RECOVERY BANNER */}
-                {userRole === 'learner' && myData?.isLocalOnly && (
-                    <div className="mb-10 bg-amber-50 border border-amber-200 p-6 rounded-[2.5rem] flex items-center justify-between animate-pulse">
-                        <div className="flex items-center gap-4 text-amber-800">
-                            <ShieldAlert size={24} className="text-amber-500" />
-                            <div>
-                                <h4 className="font-black uppercase text-sm tracking-tight text-amber-900 leading-none mb-1">System Recovery: Local Persistence Active</h4>
-                                <p className="text-[11px] font-bold text-amber-700 italic uppercase tracking-wider">Blockchain identity reset detected. Your data has been restored from Iron-Clad Persistence.</p>
+            {/* ── Refined Statistics (Conditional for DAI only) ────────────────────────────────── */}
+            {userRole === 'authority' && (
+                <div className="max-w-7xl mx-auto px-12 pt-12">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-12">
+                        {[
+                            { label: 'Registered Learners', value: stats.totalLearners, icon: <Users size={16} />, theme: 'bg-emerald-500/10 text-emerald-500 border-emerald-500/10' },
+                            { label: 'Total ABC Credits', value: stats.totalCredits, icon: <Activity size={16} />, theme: 'bg-indigo-500/10 text-indigo-500 border-indigo-500/10' },
+                            { label: 'Verified institutions', value: stats.distinctUniversities, icon: <Building2 size={16} />, theme: 'bg-blue-500/10 text-blue-500 border-blue-500/10' },
+                            { label: 'Registry Entries', value: stats.systemHistory, icon: <FileText size={16} />, theme: 'bg-amber-500/10 text-amber-500 border-amber-500/10' },
+                        ].map((s, i) => (
+                            <div key={i} className="bg-[#0F172A]/50 backdrop-blur-sm rounded-[1.5rem] p-5 border border-white/5 shadow-xl flex items-center gap-4 group hover:bg-[#0F172A] hover:border-white/10 transition-all duration-500">
+                                <div className={`w-10 h-10 rounded-lg ${s.theme} flex items-center justify-center border group-hover:scale-105 transition-transform duration-500`}>
+                                    {s.icon}
+                                </div>
+                                <div>
+                                    <p className="text-xl font-bold text-white leading-none mb-1 tracking-tighter">{s.value}</p>
+                                    <p className="text-[7px] font-black text-slate-500 uppercase tracking-[0.2em]">{s.label}</p>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            )}
+
+            {/* ── Elegant Registry Cards ─────────────────────────────────────────────── */}
+            <div className={`max-w-7xl mx-auto px-10 ${userRole === 'authority' ? 'pb-20' : 'pt-16'}`}>
+                {learners.filter(l => (l.name || "").toLowerCase().includes(searchTerm.toLowerCase()) || l.abcId.includes(searchTerm)).map((l, i) => (
+                    <div key={i} className="bg-[#0F172A] rounded-[3rem] border border-white/5 shadow-2xl overflow-hidden group/card hover:border-emerald-500/20 transition-all relative">
+                        {/* Card Decoration */}
+                        <div className="absolute top-0 right-0 w-64 h-64 bg-emerald-500/5 rounded-full blur-[100px] -mr-32 -mt-32"></div>
+
+                        <div className="px-10 py-6 border-b border-white/5 flex flex-col md:flex-row justify-between items-center gap-6 bg-white/[0.01] relative z-10">
+                            <div className="flex items-center gap-5">
+                                <div className="w-12 h-12 bg-[#161e2e] rounded-xl flex items-center justify-center text-emerald-500 border border-white/5 group-hover/card:scale-105 transition-all duration-500 shadow-xl">
+                                    <UserCircle size={28} />
+                                </div>
+                                <div>
+                                    <h2 className="text-xl font-bold text-white mb-1.5 tracking-tight group-hover/card:text-emerald-400 transition-colors uppercase italic">{l.name}</h2>
+                                    <div className="flex flex-wrap items-center gap-3">
+                                        <span className="text-[8px] font-black text-emerald-400 bg-emerald-500/10 px-2 py-1 rounded-lg border border-emerald-500/10 font-mono tracking-wider">ABC_{l.abcId.replace(/\s/g, '')}</span>
+                                        {l.diplomaIssued && (
+                                            <span className="text-[7px] font-black bg-emerald-500/20 text-emerald-400 px-2 py-1 border border-emerald-500/10 rounded-lg uppercase tracking-[0.2em] flex items-center gap-1.5">
+                                                <Award size={10} /> DEGREE_GRIP_AUTH
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+                            <div className="text-center md:text-right border-t md:border-t-0 md:border-l border-white/10 pt-4 md:pt-0 md:pl-8">
+                                <p className="text-[8px] font-bold text-slate-500 uppercase tracking-[0.3em] mb-1 px-1">Total ABC Liquidity</p>
+                                <div className="flex items-end gap-2 justify-center md:justify-end">
+                                    <span className="text-4xl font-bold text-white leading-none tracking-tighter">{l.totalCredits}</span>
+                                    <span className="text-sm font-bold text-emerald-500 uppercase italic mb-0.5 tracking-tight">ABCs</span>
+                                </div>
                             </div>
                         </div>
-                        <span className="text-[9px] font-black bg-amber-200 text-amber-900 px-3 py-1 rounded-full uppercase italic">Safety Fallback Active</span>
-                    </div>
-                )}
 
-                {userRole === 'learner' ? (
-                    <div className="animate-in fade-in slide-in-from-bottom-6 duration-700">
-                        <div className="grid grid-cols-1 lg:grid-cols-3 gap-10">
+                        <div className="p-12 relative z-10">
+                            {/* Component Breakdown */}
+                            <div className="mb-12">
+                                <div className="flex items-center gap-4 mb-8">
+                                    <p className="text-[10px] font-bold text-slate-500 uppercase tracking-[0.4em] italic opacity-60">Verified Branch Breakdown</p>
+                                    <div className="h-px flex-1 bg-white/10"></div>
+                                </div>
+                                <div className="flex flex-wrap gap-4">
+                                    {Object.entries(l.branchCredits).map(([branch, credits]) => (
+                                        <div key={branch} className="px-8 py-6 bg-[#1E293B]/50 border border-white/5 rounded-2xl flex flex-col items-center hover:border-emerald-500/20 transition-all">
+                                            <span className="text-[9px] font-bold text-slate-500 uppercase tracking-widest mb-2 font-mono">{branch}</span>
+                                            <span className="text-3xl font-bold text-white leading-none">{credits}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+
+                            {/* Registry Ledger */}
                             <div className="space-y-10">
-                                <div className="bg-slate-900 rounded-[3.5rem] p-10 text-white shadow-2xl relative overflow-hidden">
-                                    <UserCircle size={48} className="text-indigo-400 mb-8" />
-                                    <h3 className="text-3xl font-black uppercase tracking-tight">{myData?.name}</h3>
-                                    <p className="text-[10px] font-bold text-indigo-400 uppercase tracking-[0.3em] mb-10 italic font-mono">ABC Holder</p>
-                                    <div className="bg-white/5 rounded-3xl p-6 border border-white/10">
-                                        <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1">Auth ID</p>
-                                        <p className="text-2xl font-black font-mono tracking-widest text-white">{myData?.abcId}</p>
-                                    </div>
-                                </div>
-                                <div className="bg-white rounded-[3rem] p-8 border border-slate-100 shadow-sm">
-                                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-6 border-b border-slate-50 pb-4 italic">Accumulated Balance</p>
-                                    <div className="flex items-end gap-2 text-indigo-600">
-                                        <span className="text-6xl font-black text-slate-900">{myData?.credits}</span>
-                                        <span className="text-sm font-black uppercase italic mb-3">ABCs</span>
-                                    </div>
-                                </div>
-                            </div>
-                            <div className="lg:col-span-2">
-                                <div className="bg-white rounded-[4rem] border border-slate-200 shadow-2xl p-10 min-h-full">
-                                    <div className="flex items-center justify-between mb-10">
-                                        <h3 className="text-2xl font-black text-slate-900 uppercase flex items-center gap-4">
-                                            <BookOpen size={30} className="text-indigo-600" /> Credit Passbook
-                                        </h3>
-                                        {loading && <RefreshCw size={20} className="animate-spin text-indigo-400" />}
-                                    </div>
-                                    <div className="space-y-4">
-                                        {(learnerBreakdowns[account.toLowerCase()] || []).length === 0 ? <p className="text-center py-20 text-slate-300 font-black italic">No verified records found in registry.</p> : learnerBreakdowns[account.toLowerCase()].map(c => (
-                                            <div key={c.id} className="p-8 bg-slate-50 border border-slate-100 rounded-[2.5rem] flex justify-between items-center group hover:bg-white transition-all border-l-8 border-l-indigo-600">
-                                                <div>
-                                                    <h4 className="text-xl font-black text-slate-900 uppercase group-hover:text-indigo-600 transition-colors">{c.course}</h4>
-                                                    <p className="text-[10px] font-black text-slate-400 uppercase mt-2 italic"><MapPin size={12} className="inline mr-1" /> {c.institution}</p>
-                                                </div>
-                                                <div className="text-right">
-                                                    <span className="text-3xl font-black text-slate-900">{c.credits}</span>
-                                                    <p className="text-[9px] font-black text-indigo-400 uppercase italic">Credits</p>
-                                                </div>
+                                {Object.entries(l.domainTree).map(([domain, branches], di) => (
+                                    <div key={di} className="bg-white/[0.02] rounded-[2.5rem] border border-white/5 p-10">
+                                        <div className="flex items-center justify-between mb-10 pb-6 border-b border-white/5">
+                                            <div className="flex items-center gap-4">
+                                                <div className="w-1.5 h-8 bg-emerald-500 rounded-full shadow-lg shadow-emerald-500/40"></div>
+                                                <h3 className="text-2xl font-bold text-white">{domain} <span className="text-slate-500 text-lg ml-2 font-normal italic">Portfolio</span></h3>
                                             </div>
-                                        ))}
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                ) : (
-                    <div className="animate-in fade-in slide-in-from-bottom-8 duration-700">
-                        <div className="mb-12 flex justify-between items-end">
-                            <div>
-                                <div className="flex items-center gap-3 mb-4">
-                                    <span className="text-[10px] font-black text-emerald-600 bg-emerald-50 px-4 py-1.5 rounded-full uppercase tracking-widest border border-emerald-100 flex items-center gap-2">
-                                        <GraduationCap size={14} /> Authority Audit terminal
-                                    </span>
-                                </div>
-                                <h1 className="text-5xl font-black text-slate-900 tracking-tighter uppercase">Stakeholder Credit Registry</h1>
-                                <p className="text-slate-400 font-semibold text-lg italic mt-2">Authenticated view of all learner ABC IDs, accumulated credits, and course-wise history.</p>
-                            </div>
-                            <div className="relative w-80">
-                                <Search className="absolute left-6 top-1/2 -translate-y-1/2 text-slate-300" size={20} />
-                                <input type="text" placeholder="Identity filter..." className="w-full pl-14 pr-6 py-5 bg-white border border-slate-200 rounded-3xl text-sm font-bold shadow-sm focus:ring-4 focus:ring-indigo-50 transition-all" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
-                            </div>
-                        </div>
-
-                        <div className="space-y-10">
-                            {loading && filteredLearners.length === 0 ? (
-                                <div className="py-40 flex flex-col items-center justify-center bg-white rounded-[4rem] border border-dashed border-slate-200">
-                                    <div className="w-16 h-16 border-4 border-indigo-600/10 border-t-indigo-600 rounded-full animate-spin mb-6"></div>
-                                    <p className="text-slate-400 font-black uppercase tracking-widest text-sm italic">Auditing Master Registry...</p>
-                                </div>
-                            ) : filteredLearners.length === 0 ? (
-                                <div className="py-40 text-center text-slate-200 font-black italic">Registry is currently empty or no matches found.</div>
-                            ) : filteredLearners.map((l, i) => (
-                                <div key={i} className="bg-white rounded-[4rem] border border-slate-200 shadow-2xl overflow-hidden hover:border-indigo-100 transition-all group">
-                                    <div className="px-12 py-10 border-b border-slate-100 flex justify-between items-center bg-slate-50/20">
-                                        <div className="flex items-center gap-8">
-                                            <div className="w-20 h-20 bg-indigo-600 rounded-[2.5rem] flex items-center justify-center text-white shadow-2xl">
-                                                <UserCircle size={42} />
-                                            </div>
-                                            <div>
-                                                <h2 className="text-3xl font-black text-slate-900 uppercase tracking-tight">{l.name}</h2>
-                                                <div className="flex items-center gap-4 mt-2">
-                                                    <span className="text-[11px] font-black text-indigo-400 uppercase tracking-[0.2em] bg-indigo-50 px-3 py-1 rounded-lg">ID: {l.abcId}</span>
-                                                    {l.diplomaIssued ? (
-                                                        <span className="text-[10px] font-black text-white bg-indigo-600 px-4 py-1.5 rounded-lg uppercase tracking-widest shadow-md flex items-center gap-1.5"><Award size={12} /> Diploma Graduated ({l.diplomaDate})</span>
-                                                    ) : l.isEligible ? (
-                                                        <button onClick={() => handleIssueDiploma(l.address)} className="text-[10px] font-black text-white bg-emerald-600 hover:bg-emerald-700 px-4 py-1.5 rounded-lg uppercase tracking-widest flex items-center gap-1.5 shadow-md transition-all active:scale-95"><Shield size={12} /> Issue Diploma ({l.eligibleDomains[0]?.name})</button>
-                                                    ) : null}
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div className="text-right pr-6">
-                                            <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1 italic">Consolidated Aggregate</p>
-                                            <div className="flex items-end gap-2 justify-end">
-                                                <span className="text-5xl font-black text-slate-900 leading-none">{l.credits}</span>
-                                                <span className="text-sm font-black text-indigo-500 uppercase italic mb-1">ABCs</span>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <div className="p-12 bg-white">
-                                        <div className="mb-10">
-                                            <h4 className="text-[10px] font-black text-slate-300 uppercase tracking-[0.4em] mb-4 pl-4 border-l-4 border-slate-100">Domain Breakdown</h4>
-                                            <div className="flex flex-wrap gap-4 px-4">
-                                                {l.domains && l.domains.length > 0 ? l.domains.map((dom, didx) => (
-                                                    <div key={didx} className={`px-4 py-2 rounded-xl border ${dom.credits >= 18 ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-slate-50 border-slate-200 text-slate-600'}`}>
-                                                        <span className="text-[10px] font-black uppercase tracking-widest block opacity-70 mb-0.5">{dom.name}</span>
-                                                        <span className="text-lg font-black leading-none">{dom.credits} <span className="text-[9px] uppercase tracking-widest">ABCs</span></span>
-                                                    </div>
-                                                )) : (
-                                                    <span className="text-xs font-bold italic text-slate-300">No domain credits accrued</span>
-                                                )}
+                                            <div className="flex items-end gap-2">
+                                                <span className="text-4xl font-bold text-white leading-none">{l.domainCredits[domain]}</span>
+                                                <span className="text-sm font-bold text-emerald-500 uppercase mb-1">Total</span>
                                             </div>
                                         </div>
 
-                                        <h4 className="text-[10px] font-black text-slate-300 uppercase tracking-[0.4em] mb-8 pl-4 border-l-4 border-slate-100">Institutional Audit Trace</h4>
-                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                            {(learnerBreakdowns[l.address] || []).length === 0 ? (
-                                                <div className="col-span-2 py-10 bg-slate-50 border border-dashed border-slate-100 rounded-[3rem] text-center italic text-slate-300 font-bold text-sm">
-                                                    Zero course records found for this identity in the audit terminal.
-                                                </div>
-                                            ) : learnerBreakdowns[l.address].map((c, ci) => (
-                                                <div key={ci} className="p-8 bg-slate-50 border border-slate-100 rounded-[3rem] flex justify-between items-center group/item hover:bg-white hover:shadow-xl transition-all border-l-4 border-l-indigo-600/30">
-                                                    <div className="flex items-center gap-5">
-                                                        <div className="w-12 h-12 bg-white rounded-2xl flex items-center justify-center text-slate-200 group-hover/item:text-indigo-400 transition-all"><Building2 size={24} /></div>
-                                                        <div>
-                                                            <p className="text-lg font-black text-slate-900 uppercase tracking-tight leading-tight mb-1">{c.course}</p>
-                                                            <div className="flex items-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-widest italic">
-                                                                <MapPin size={10} className="text-indigo-300" /> {c.institution}
-                                                            </div>
+                                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                                            {Object.entries(branches).map(([branch, courses], bi) => (
+                                                <div key={bi} className="bg-[#1E293B]/30 rounded-[2rem] border border-white/5 overflow-hidden">
+                                                    <div className="px-8 py-5 bg-black/20 border-b border-white/5 flex justify-between items-center">
+                                                        <div className="flex items-center gap-3">
+                                                            <BookOpen size={16} className="text-indigo-400 opacity-70" />
+                                                            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-widest">{branch}</span>
                                                         </div>
+                                                        <span className="text-[10px] font-bold text-white bg-indigo-500/20 px-3 py-1 rounded-lg">
+                                                            {courses.reduce((s, c) => s + c.credits, 0)} ABCS
+                                                        </span>
                                                     </div>
-                                                    <div className="text-right">
-                                                        <span className="text-3xl font-black text-slate-900 leading-none">{c.credits}</span>
-                                                        <p className="text-[9px] font-black text-indigo-400 uppercase italic">Credits</p>
+                                                    <div className="divide-y divide-white/5">
+                                                        {courses.map((course, ci) => (
+                                                            <div key={ci} className="px-8 py-6 flex justify-between items-center hover:bg-white/[0.02] transition-all group/course">
+                                                                <div className="flex items-center gap-6">
+                                                                    <div className="w-12 h-12 bg-black/20 rounded-xl flex items-center justify-center text-slate-600 border border-white/5 group-hover/course:bg-emerald-500 group-hover/course:text-white transition-all transform group-hover/course:scale-105 shadow-lg">
+                                                                        <Activity size={20} />
+                                                                    </div>
+                                                                    <div>
+                                                                        <p className="text-lg font-bold text-white tracking-tight mb-1 group-hover/course:text-emerald-400 transition-colors">{course.course}</p>
+                                                                        <div className="flex items-center gap-2 opacity-50">
+                                                                            <Building2 size={12} />
+                                                                            <p className="text-[10px] font-bold uppercase tracking-widest truncate max-w-[200px]">{course.institution}</p>
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                                                <div className="flex items-center gap-6">
+                                                                    <div className="text-right">
+                                                                        <span className="text-3xl font-bold text-white leading-none">{course.credits}</span>
+                                                                        <p className="text-[9px] font-bold text-emerald-500 uppercase tracking-tighter mt-1">Verified</p>
+                                                                    </div>
+                                                                    <div className="w-10 h-10 bg-emerald-500/10 text-emerald-500 rounded-xl flex items-center justify-center border border-emerald-500/20 shadow-sm">
+                                                                        <CheckCircle size={18} />
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+                                                        ))}
                                                     </div>
                                                 </div>
                                             ))}
                                         </div>
                                     </div>
-                                </div>
-                            ))}
+                                ))}
+                            </div>
                         </div>
                     </div>
-                )}
-            </main>
+                ))}
 
-            <footer className="max-w-7xl mx-auto px-10 pt-20 border-t border-slate-200 flex justify-between items-center opacity-30">
-                <p className="text-[10px] font-black uppercase tracking-widest flex items-center gap-2 italic"><ShieldCheck size={14} /> NEP 2020 Academic Authority Terminal</p>
-                <div className="text-xs font-black text-slate-500 uppercase tracking-widest italic">Node Status: {loading ? "SYNCING..." : "CONNECTED"}</div>
-            </footer>
+                {learners.length === 0 && !loading && (
+                    <div className="py-40 text-center bg-[#0F172A] rounded-[3rem] border border-dashed border-white/10">
+                        <Activity size={48} className="text-slate-700 mx-auto mb-8 animate-pulse" />
+                        <p className="text-slate-500 font-bold uppercase tracking-[0.3em] text-xl italic px-12 leading-relaxed">
+                            No active credit synchronization detected.
+                        </p>
+                    </div>
+                )}
+            </div>
+
+            {/* ── Discrete Connection Status ────────────────────────────────────────── */}
+            <div className="fixed bottom-8 right-8 z-[100]">
+                <div className="flex items-center gap-4 bg-[#0F172A] text-white px-6 py-4 rounded-2xl shadow-2xl border border-white/10 backdrop-blur-xl">
+                    <div className="relative flex items-center justify-center">
+                        <div className="w-2.5 h-2.5 bg-emerald-400 rounded-full animate-ping opacity-50 absolute"></div>
+                        <div className="w-2.5 h-2.5 bg-emerald-500 rounded-full relative"></div>
+                    </div>
+                    <div>
+                        <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-white block">ABC Registry Node</span>
+                        <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500 block opacity-80">{account ? account.slice(0, 16).toUpperCase() + "..." : "OFFLINE"}</span>
+                    </div>
+                </div>
+            </div>
         </div>
     );
 };
